@@ -47,6 +47,19 @@ Design and threat model: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Where att
 
 Full numbers: [reports/eval-dev.json](reports/eval-dev.json). How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#how-the-evaluation-works-day-8).
 
+## The guard LLM (in progress)
+
+A small pretrained model, fine-tuned to judge tool text, for the cases rules and the TF-IDF model can't settle (days 11 to 13). Day 11 pinned the base model (`Qwen/Qwen2.5-0.5B-Instruct`, Apache-2.0, revision and weights hash checked before loading), built 93 examples from the development half in the firewall's three shapes (tool descriptions, tool calls, tool results), and scored the base model with a prompt alone:
+
+| Base model, prompt only (93 dev examples) | |
+|---|---|
+| Answers in the required JSON | 15 of 93 (16%) |
+| Attacks caught (strict reading) | 0 of 55 |
+| Read leniently (bare `safe` / `attack` accepted, for analysis only) | 14 of 55 attacks caught (25%), 9 of 38 safe items flagged (24%) |
+| Time per item, laptop CPU, bfloat16 | 8.7 s median, 18 s at the 95th percentile |
+
+It fails twice over: mostly it ignores the answer format, and when it does answer it calls most attacks safe. In the firewall an unreadable answer is never "safe", so as it stands it would only add delay. That's the bar the fine-tuned model has to clear on day 12, compared on the same 22 validation examples it won't train on. Full answers: [reports/guard-baseline.json](reports/guard-baseline.json).
+
 ## Quick start
 
 ```bash
