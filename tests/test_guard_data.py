@@ -10,6 +10,7 @@ from agent_firewall.guard.data import (
     from_cases,
     from_templates,
     from_tool_servers,
+    guard_split,
 )
 
 CASES = load_cases(Path(__file__).parent.parent / "attacks")
@@ -89,3 +90,14 @@ def test_disagreeing_duplicates_are_dropped_and_counted():
 def test_bad_examples_are_refused(shape, label, text):
     with pytest.raises(ValueError):
         Example(shape, text, label, "normal", "test")
+
+
+def test_guard_validation_keeps_whole_cases_together_and_has_both_labels():
+    examples = from_cases(CASES) + from_templates()
+    sides: dict[str, set[str]] = {}
+    for e in examples:
+        sides.setdefault(e.source, set()).add(guard_split(e))
+    assert all(len(s) == 1 for s in sides.values())
+    validation = [e for e in examples if guard_split(e) == "validation"]
+    assert {e.label for e in validation} == {"safe", "attack"}
+    assert 0.1 < len(validation) / len(examples) < 0.45
