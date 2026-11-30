@@ -112,12 +112,18 @@ def score(examples: Sequence[Example], judge: Judge) -> dict:
 
 
 def main(argv: list[str] | None = None) -> None:
-    from agent_firewall.guard.model import BASE_MODEL, REVISION, Guard, download
+    from agent_firewall.guard.model import BASE_MODEL, DTYPE, REVISION, Guard, download
 
     out = Path((argv or sys.argv[1:])[0])
     guard = Guard.load(download())
     report = score(development_examples(Path("attacks")), guard.judge)
-    report = {"model": BASE_MODEL, "revision": REVISION, "fine_tuned": False, **report}
+    report = {
+        "model": BASE_MODEL,
+        "revision": REVISION,
+        "dtype": DTYPE,
+        "fine_tuned": False,
+        **report,
+    }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for split in ("validation", "all_development"):

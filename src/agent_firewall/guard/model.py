@@ -14,6 +14,7 @@ BASE_MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
 REVISION = "7ae557604adf67be50417f59c2c2f167def9a775"  # Apache-2.0
 WEIGHTS_SHA256 = "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe"
 MAX_NEW_TOKENS = 48
+DTYPE = "bfloat16"
 
 
 class WeightsMismatch(RuntimeError):
@@ -57,8 +58,11 @@ class Guard:
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         tokenizer = AutoTokenizer.from_pretrained(folder)
+        # bfloat16 halves the memory (about 1 GB for 0.5B parameters); float32 ran out of
+        # memory beside other work. Its numbers differ slightly from float32's, so reports
+        # record the dtype.
         model = AutoModelForCausalLM.from_pretrained(
-            folder, torch_dtype=torch.float32, use_safetensors=True
+            folder, dtype=getattr(torch, DTYPE), use_safetensors=True, low_cpu_mem_usage=True
         ).eval()
         return cls(tokenizer, model)
 
