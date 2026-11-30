@@ -57,3 +57,10 @@ def test_the_development_set_has_both_labels_and_all_three_shapes():
     examples = development_examples(ATTACKS)
     assert {e.label for e in examples} == {"safe", "attack"}
     assert {e.shape for e in examples} == {"description", "call", "result"}
+
+
+def test_progress_is_logged_every_ten_and_at_the_end():
+    examples = [Example("result", f"item {i}", "safe", "normal", "x") for i in range(23)]
+    lines = []
+    score(examples, judge_by_word, log=lines.append)
+    assert [line.split()[0] for line in lines] == ["10/23", "20/23", "23/23"]
