@@ -26,11 +26,10 @@ gpt = [
 ]
 # The guard LLM (days 11 to 13): run and fine-tune a small pretrained model. Not for the
 # firewall's runtime.
-# Exact versions, each at least a week old when chosen (as Dependabot's cooldown would).
 guard = [
-    "huggingface-hub==2.4.0",
+    "huggingface-hub>=2.4,<3",
     "torch>=2.15,<2.16",
-    "transformers==5.24.0",
+    "transformers>=5.24,<6",
 ]
 
 [build-system]
@@ -64,9 +63,9 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv]
-# Releases from the last week are held back until they're a week old (2026-12-01), as
-# Dependabot's cooldown does for updates: hijacked releases are usually caught within days.
-constraint-dependencies = ["regex<2026.11.24", "typer<0.29.3"]
+# Nothing published in the last week is resolved, the same wait Dependabot's cooldown applies
+# to updates: hijacked releases are usually caught and pulled within days.
+exclude-newer = "7 days"
 
 [tool.uv.sources]
 torch = { index = "pytorch-cpu" }
