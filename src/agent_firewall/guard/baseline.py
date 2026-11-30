@@ -80,12 +80,16 @@ class Score:
         }
 
 
-def score(examples: Sequence[Example], judge: Judge) -> dict:
+def score(
+    examples: Sequence[Example], judge: Judge, log: Callable[[str], None] = lambda line: None
+) -> dict:
     validation, everything = Score(), Score()
     seconds: list[float] = []
     rows = []
-    for example in examples:
+    for done, example in enumerate(examples, 1):
         reading, took, raw = judge(example.shape, example.text)
+        if done % 10 == 0 or done == len(examples):
+            log(f"{done}/{len(examples)} judged, last took {took:.1f}s")
         seconds.append(took)
         everything.add(example, reading)
         if guard_split(example) == "validation":
@@ -116,7 +120,11 @@ def main(argv: list[str] | None = None) -> None:
 
     out = Path((argv or sys.argv[1:])[0])
     guard = Guard.load(download())
-    report = score(development_examples(Path("attacks")), guard.judge)
+    report = score(
+        development_examples(Path("attacks")),
+        guard.judge,
+        log=lambda line: print(line, flush=True),
+    )
     report = {
         "model": BASE_MODEL,
         "revision": REVISION,
