@@ -20,6 +20,9 @@ dev = [
     "ruff>=0.7",
     "scikit-learn>=1.5",
 ]
+gpt = [
+    "torch>=2.15,<2.16",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -42,3 +45,13 @@ select = ["E", "F", "I", "B", "UP", "SIM", "S"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# PyTorch only for the from-scratch GPT (notebooks/gpt-from-scratch), never for the firewall.
+# The CPU build comes from PyTorch's own index; "explicit" means only torch may come from it.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
