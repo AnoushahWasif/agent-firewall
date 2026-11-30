@@ -37,6 +37,9 @@ class CausalSelfAttention(nn.Module):
         self.qkv = nn.Linear(config.n_embd, 3 * config.n_embd)
         self.out = nn.Linear(config.n_embd, config.n_embd)
         self.dropout = nn.Dropout(config.dropout)
+        # Set to True to keep the last attention weights, for plotting. Off while training.
+        self.keep_weights = False
+        self.last_weights: torch.Tensor | None = None
         # mask[i, j] is True where position i may look at position j: only j <= i.
         mask = torch.tril(torch.ones(config.block_size, config.block_size, dtype=torch.bool))
         self.register_buffer("mask", mask, persistent=False)
@@ -49,7 +52,10 @@ class CausalSelfAttention(nn.Module):
         q, k, v = (t.view(batch, length, self.n_head, head).transpose(1, 2) for t in (q, k, v))
         scores = q @ k.transpose(-2, -1) / math.sqrt(head)  # how well each query fits each key
         scores = scores.masked_fill(~self.mask[:length, :length], float("-inf"))  # no peeking
-        weights = self.dropout(F.softmax(scores, dim=-1))
+        weights = F.softmax(scores, dim=-1)
+        if self.keep_weights:
+            self.last_weights = weights.detach()
+        weights = self.dropout(weights)
         mixed = weights @ v
         return self.out(mixed.transpose(1, 2).reshape(batch, length, width))
 

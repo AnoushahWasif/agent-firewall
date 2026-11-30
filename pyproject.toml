@@ -21,6 +21,7 @@ dev = [
     "scikit-learn>=1.5",
 ]
 gpt = [
+    "matplotlib>=3.9",
     "torch>=2.15,<2.16",
 ]
 # The guard LLM (days 11 to 13): run and fine-tune a small pretrained model. Not for the

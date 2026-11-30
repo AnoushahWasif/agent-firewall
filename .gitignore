@@ -14,7 +14,7 @@ dist/
 # Datasets, model weights and run output are rebuilt by scripts, not committed
 data/
 /models/
-/runs/
+runs/
 outbox/
 audit*.jsonl
 
