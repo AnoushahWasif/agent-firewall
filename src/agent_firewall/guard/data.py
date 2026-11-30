@@ -8,6 +8,7 @@ Only the development half of `attacks/` is ever used: a held-out case's text mus
 the guard's training data, or its final score would be measured on things it has seen.
 """
 
+import hashlib
 import json
 import random
 from collections.abc import Iterable
@@ -194,3 +195,11 @@ def deduplicate(examples: Iterable[Example]) -> tuple[list[Example], int]:
         first.setdefault(key, example)
     kept = [first[key] for key, seen in labels.items() if len(seen) == 1]
     return kept, sum(1 for seen in labels.values() if len(seen) > 1)
+
+
+def guard_split(example: Example) -> str:
+    """ "train" or "validation" for the guard, by the hash of where the example came from, so
+    every example from one case (or one template) lands on the same side. A different byte
+    of the hash from the evaluation's own dev/test split, which this only ever subdivides."""
+    digest = hashlib.sha256(example.source.encode()).digest()
+    return "validation" if digest[1] % 4 == 0 else "train"
