@@ -43,3 +43,16 @@ def test_a_saved_model_loads_with_the_same_outputs(tmp_path):
     ids = torch.tensor([tok.encode("Adversaries may use")])
     assert torch.equal(model(ids)[0], again(ids)[0])
     assert model.head.weight is model.tokens.weight
+
+
+def test_each_evaluation_leaves_a_checkpoint_behind(tmp_path):
+    """A run stopped part way still has its latest weights and history on disk."""
+    saved = []
+
+    def log(line):
+        run_json = tmp_path / "run" / "run.json"
+        if run_json.exists():
+            saved.append(len(json.loads(run_json.read_text())["history"]))
+
+    train(DOCS, TINY, tmp_path / "run", log=log)
+    assert saved == [1, 2]  # at steps 30 and 60, the evaluations before them were on disk
