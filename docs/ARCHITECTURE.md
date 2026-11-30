@@ -232,8 +232,8 @@ Agents are random, so each case runs several times, with intervals.
   - embeddings and self-attention with a causal mask;
   - the training loop.
 - **Size and data:**
-  - **Model:** about 5 to 10 million parameters, trained on a laptop CPU, or a free Colab GPU if that's too slow.
-  - **Corpus:** public security text (CVE descriptions, and MITRE ATT&CK technique descriptions under its terms, with attribution).
+  - **Model:** about 2 million parameters, trained on a laptop CPU (decision 37).
+  - **Corpus:** MITRE ATT&CK descriptions under its terms, with attribution (decision 35).
 - **What it shows:** loss curves, text samples at several points in training, and what attention looks at. It also shows clearly why this tiny model can't do the guard's job, and why fine-tuning a pretrained model is the right tool for that.
 - **Where it lives:** its own folder (`notebooks/gpt-from-scratch/`) with its own tests (shapes, causal masking, and a loss that falls on a tiny batch). It's separate from the firewall code.
 
@@ -275,6 +275,10 @@ Agents are random, so each case runs several times, with intervals.
 | 32 | TS06: an email address in a tool definition is asked about (day 8) | A shadowing case named no tool and used no command words, only an address to send reports to |
 | 33 | The evaluation's agent always obeys planted instructions, and success is judged only from what reached an exit (day 8) | Measures the firewall, not the model. Real models resist some injections, so real-world leak rates without the firewall would be lower |
 | 34 | Cases are split by a hash of their id; the held-out half is scored once at the end, with no `all` option (day 8) | The split can't be chosen after seeing results, and the held-out half can't be run by accident again |
+| 35 | The tiny GPT trains on MITRE ATT&CK descriptions only, downloaded from a pinned commit and checked against its SHA-256, with MITRE's licence reproduced in `NOTICE` (day 10) | One clean, licensed source of security prose (1,823 documents, about 1.2 million characters). Pinning means every run trains on the same bytes; the hash fails loudly if the file changes |
+| 36 | Training and validation are split by document before anything else, and the tokenizer is trained on the training documents only (day 10) | Splitting by position would put the end of a document in validation and its start in training, so validation would partly test memory. The tokenizer seeing validation text would leak it into the vocabulary |
+| 37 | About 2 million parameters, not the 5 to 10 million planned (day 10) | At about 1.2 s a step on a laptop CPU, 3,000 steps already take an hour. With 360,000 training tokens a bigger model would only memorise faster |
+| 38 | Weights and history are saved at every evaluation, as safetensors and JSON, and the weights kept are the ones with the lowest validation loss (day 10) | The first full run was stopped by a time limit and lost everything, because it saved only at the end. Later weights aren't better once the model starts memorising. safetensors can't run code when loaded, unlike pickle |
 
 ## Threat model of the firewall itself (STRIDE)
 
