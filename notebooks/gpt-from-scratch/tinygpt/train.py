@@ -97,6 +97,7 @@ def train(docs: list[str], s: Settings, out: Path, log=print) -> dict:
     optimiser = torch.optim.AdamW(model.parameters(), lr=s.lr, weight_decay=0.1)
     generator = torch.Generator().manual_seed(s.seed)
     history: list[dict] = []
+    best, best_step = math.inf, 0
     started = time.perf_counter()
     for step in range(s.steps + 1):
         if step % s.eval_every == 0 or step == s.steps:
@@ -109,15 +110,21 @@ def train(docs: list[str], s: Settings, out: Path, log=print) -> dict:
             }
             history.append(entry)
             log(f"step {step}: train {entry['train_loss']:.3f}, val {entry['val_loss']:.3f}")
-            # Saved at every evaluation, so a run that's stopped part way keeps what it learned.
+            # The weights kept are the ones with the lowest validation loss so far: once the
+            # model starts memorising the training text, later weights are worse, not better.
+            # The history is written every time, so a run stopped part way keeps both.
+            improved = entry["val_loss"] < best
+            if improved:
+                best, best_step = entry["val_loss"], step
             summary = {
                 "settings": asdict(s),
                 "parameters": model.parameters_count(),
                 "documents": {"train": len(train_docs), "validation": len(val_docs)},
                 "tokens": {"train": len(train_ids), "validation": len(val_ids)},
+                "best_step": best_step,
                 "history": history,
             }
-            save(model, tok, summary, out)
+            save(model, tok, summary, out, weights=improved)
         if step == s.steps:
             break
         for group in optimiser.param_groups:
@@ -131,11 +138,12 @@ def train(docs: list[str], s: Settings, out: Path, log=print) -> dict:
     return summary
 
 
-def save(model: GPT, tok: Tokenizer, summary: dict, out: Path) -> None:
+def save(model: GPT, tok: Tokenizer, summary: dict, out: Path, weights: bool = True) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    # Tied weights: save the embedding once; the output layer is rebuilt from it on load.
-    weights = {k: v for k, v in model.state_dict().items() if k != "head.weight"}
-    save_file(weights, str(out / "model.safetensors"))
+    if weights:
+        # Tied weights: save the embedding once; the output layer is rebuilt from it on load.
+        state = {k: v for k, v in model.state_dict().items() if k != "head.weight"}
+        save_file(state, str(out / "model.safetensors"))
     tok.save(out / "tokenizer.json")
     (out / "run.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
