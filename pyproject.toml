@@ -21,6 +21,7 @@ dev = [
     "scikit-learn>=1.5",
 ]
 gpt = [
+    "matplotlib>=3.9",
     "torch>=2.15,<2.16",
 ]
 
