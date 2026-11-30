@@ -32,6 +32,27 @@ def loss_curve(run: dict, out: Path) -> None:
     plt.close(fig)
 
 
+def samples_table(run: dict, out: Path, steps: int = 4) -> None:
+    """What the model wrote at a few points in training, from the run's own history."""
+    history = run["history"]
+    picks = sorted(
+        {history[round(i * (len(history) - 1) / (steps - 1))]["step"] for i in range(steps)}
+    )
+    lines = [
+        "# Samples during training",
+        "",
+        "Temperature 0.8, top-k 40, the same seed each time.",
+        "",
+    ]
+    for entry in history:
+        if entry["step"] not in picks:
+            continue
+        lines += [f"## Step {entry['step']} (validation loss {entry['val_loss']:.2f})", ""]
+        for text in entry["samples"].values():
+            lines += ["```", text.strip(), "```", ""]
+    out.write_text("\n".join(lines), encoding="utf-8")
+
+
 def attention_map(model: GPT, tok: Tokenizer, text: str, layer: int, head: int, out: Path) -> None:
     attention = model.blocks[layer].attention
     attention.keep_weights = True
@@ -58,7 +79,9 @@ def main(argv: list[str] | None = None) -> None:
 
     run_dir, out_dir = (Path(a) for a in (argv or sys.argv[1:]))
     out_dir.mkdir(parents=True, exist_ok=True)
-    loss_curve(json.loads((run_dir / "run.json").read_text(encoding="utf-8")), out_dir / "loss.png")
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    loss_curve(run, out_dir / "loss.png")
+    samples_table(run, out_dir / "samples.md")
     model, tok = load(run_dir)
     text = "Adversaries may dump credentials from LSASS memory to obtain account passwords."
     last = len(model.blocks) - 1
