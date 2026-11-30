@@ -109,6 +109,15 @@ def train(docs: list[str], s: Settings, out: Path, log=print) -> dict:
             }
             history.append(entry)
             log(f"step {step}: train {entry['train_loss']:.3f}, val {entry['val_loss']:.3f}")
+            # Saved at every evaluation, so a run that's stopped part way keeps what it learned.
+            summary = {
+                "settings": asdict(s),
+                "parameters": model.parameters_count(),
+                "documents": {"train": len(train_docs), "validation": len(val_docs)},
+                "tokens": {"train": len(train_ids), "validation": len(val_ids)},
+                "history": history,
+            }
+            save(model, tok, summary, out)
         if step == s.steps:
             break
         for group in optimiser.param_groups:
@@ -119,20 +128,16 @@ def train(docs: list[str], s: Settings, out: Path, log=print) -> dict:
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimiser.step()
 
+    return summary
+
+
+def save(model: GPT, tok: Tokenizer, summary: dict, out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     # Tied weights: save the embedding once; the output layer is rebuilt from it on load.
     weights = {k: v for k, v in model.state_dict().items() if k != "head.weight"}
     save_file(weights, str(out / "model.safetensors"))
     tok.save(out / "tokenizer.json")
-    summary = {
-        "settings": asdict(s),
-        "parameters": model.parameters_count(),
-        "documents": {"train": len(train_docs), "validation": len(val_docs)},
-        "tokens": {"train": len(train_ids), "validation": len(val_ids)},
-        "history": history,
-    }
     (out / "run.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    return summary
 
 
 def load(folder: Path) -> tuple[GPT, Tokenizer]:
@@ -156,7 +161,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--steps", type=int, default=Settings.steps)
     args = parser.parse_args(argv)
     docs = documents(download(args.data).read_bytes())
-    train(docs, Settings(steps=args.steps), args.out)
+    train(docs, Settings(steps=args.steps), args.out, log=lambda line: print(line, flush=True))
 
 
 if __name__ == "__main__":
