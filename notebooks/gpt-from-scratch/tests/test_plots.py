@@ -1,6 +1,6 @@
 import torch
 from tinygpt.model import GPT, Config
-from tinygpt.plots import attention_map, loss_curve
+from tinygpt.plots import attention_map, loss_curve, samples_table
 from tinygpt.tokenizer import Tokenizer
 
 
@@ -13,6 +13,18 @@ def test_loss_curve_is_written(tmp_path):
     }
     loss_curve(run, tmp_path / "loss.png")
     assert (tmp_path / "loss.png").stat().st_size > 1000
+
+
+def test_samples_table_picks_points_across_the_run(tmp_path):
+    history = [
+        {"step": s, "val_loss": 5.0 - s / 100, "samples": {"A": f"text at {s}"}}
+        for s in range(0, 1001, 100)
+    ]
+    samples_table({"history": history}, tmp_path / "s.md")
+    text = (tmp_path / "s.md").read_text(encoding="utf-8")
+    steps = [line for line in text.splitlines() if line.startswith("## Step")]
+    assert [s.split()[2] for s in steps] == ["0", "300", "700", "1000"]
+    assert "text at 1000" in text and "text at 100\n" not in text
 
 
 def test_attention_map_reads_real_causal_weights(tmp_path):
