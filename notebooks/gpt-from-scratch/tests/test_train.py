@@ -1,7 +1,7 @@
 import json
 
 import torch
-from tinygpt.train import Settings, load, lr_at, split, train
+from tinygpt.train import SEPARATOR, Settings, evaluate, load, lr_at, split, train
 
 DOCS = [
     f"Adversaries may use technique {i} to steal credentials from memory on host {i % 7}. "
@@ -56,3 +56,13 @@ def test_each_evaluation_leaves_a_checkpoint_behind(tmp_path):
 
     train(DOCS, TINY, tmp_path / "run", log=log)
     assert saved == [1, 2]  # at steps 30 and 60, the evaluations before them were on disk
+
+
+def test_the_weights_kept_are_the_best_on_validation(tmp_path):
+    run = train(DOCS, TINY, tmp_path / "run", log=lambda line: None)
+    losses = {h["step"]: h["val_loss"] for h in run["history"]}
+    assert run["best_step"] == min(losses, key=losses.get)
+    model, tok = load(tmp_path / "run")
+    _, val_docs = split(DOCS, TINY.seed)
+    val = torch.tensor(tok.encode(SEPARATOR.join(val_docs)), dtype=torch.long)
+    assert abs(evaluate(model, val, TINY) - losses[run["best_step"]]) < 1e-4
