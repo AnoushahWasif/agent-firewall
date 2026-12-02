@@ -45,3 +45,20 @@ def test_a_corrupt_pin_file_exits_with_a_message(tmp_path, capsys):
     )
     assert main(["--config", str(tmp_path / "f.toml")]) == 2
     assert "pin file" in capsys.readouterr().err
+
+
+def test_verify_audit_reports_an_intact_and_a_broken_chain(tmp_path, capsys):
+    from agent_firewall.audit import AuditLog
+    from agent_firewall.checks.verdict import ALLOWED
+
+    path = tmp_path / "audit.jsonl"
+    log = AuditLog(path)
+    for _ in range(3):
+        log.record("call", "files__read_file", ALLOWED)
+    assert main(["--verify-audit", str(path)]) == 0
+    assert "3 lines, chain intact" in capsys.readouterr().out
+    rows = path.read_text().splitlines()
+    path.write_text("\n".join([rows[0], rows[2]]) + "\n")
+    assert main(["--verify-audit", str(path)]) == 1
+    assert "broken at line 2" in capsys.readouterr().out
+    assert main(["--verify-audit", str(tmp_path / "missing.jsonl")]) == 2
