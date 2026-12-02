@@ -96,7 +96,9 @@ class Setup:
     approvals: Approvals | None = None
 
 
-def load(path: Path) -> Setup:
+def settings(path: Path) -> tuple[FirewallConfig, Path]:
+    """The checked config and the folder its paths are relative to, without starting or
+    opening anything (the dashboard reads a log that `load` would refuse if broken)."""
     try:
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
     except OSError as exc:
@@ -104,10 +106,13 @@ def load(path: Path) -> Setup:
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{path} isn't valid TOML: {exc}") from exc
     try:
-        config = FirewallConfig.model_validate(raw)
+        return FirewallConfig.model_validate(raw), path.resolve().parent
     except ValidationError as exc:
         raise ConfigError(f"{path}: {exc.errors()[0]['msg']}") from exc
-    folder = path.resolve().parent
+
+
+def load(path: Path) -> Setup:
+    config, folder = settings(path)
     upstreams = [
         Upstream(
             name,

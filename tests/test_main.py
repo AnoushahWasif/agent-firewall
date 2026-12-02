@@ -93,3 +93,27 @@ def test_answering_needs_the_approvals_folder(capsys):
     with pytest.raises(SystemExit):
         main(["--pending"])
     assert "--approvals FOLDER" in capsys.readouterr().err
+
+
+def test_the_dashboard_starts_from_the_config_and_stops_cleanly(tmp_path, monkeypatch, capsys):
+    from agent_firewall import dashboard
+
+    (tmp_path / "policy.toml").write_text('[tools."files__*"]\n')
+    (tmp_path / "firewall.toml").write_text(
+        'policy = "policy.toml"\naudit_log = "audit.jsonl"\n[approvals]\nfolder = "approvals"\n'
+        '[servers.files]\ncommand = "python"\n'
+    )
+    started = {}
+
+    def stop_at_once(self):
+        started["sources"] = self.RequestHandlerClass
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(dashboard.ThreadingHTTPServer, "serve_forever", stop_at_once)
+    assert main(["--config", str(tmp_path / "firewall.toml"), "--dashboard", "--port", "0"]) == 0
+    assert "dashboard on http://127.0.0.1:" in capsys.readouterr().out and started
+
+
+def test_the_dashboard_needs_a_config(capsys):
+    with pytest.raises(SystemExit):
+        main(["--dashboard", "--verify-audit", "x"])

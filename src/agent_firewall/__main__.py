@@ -1,6 +1,7 @@
 """Run the firewall over stdio. Point an MCP agent at this command instead of at its tool servers.
 
 python -m agent_firewall --config firewall.toml
+python -m agent_firewall --config firewall.toml --dashboard [--port 8765]
 python -m agent_firewall --verify-audit audit.jsonl
 python -m agent_firewall --approvals approvals --pending | --approve ID | --deny ID
 """
@@ -13,7 +14,7 @@ from pathlib import Path
 import anyio
 from mcp.server.stdio import stdio_server
 
-from agent_firewall import audit, config
+from agent_firewall import audit, config, dashboard
 from agent_firewall.approvals import Approvals
 from agent_firewall.checks.pins import PinFileError
 from agent_firewall.proxy.server import build_firewall
@@ -60,6 +61,33 @@ def answer_calls(approvals: Approvals, pending: bool, approve: str, deny: str) -
     return 0
 
 
+def run_dashboard(config_path: Path, port: int) -> int:
+    try:
+        settings, folder = config.settings(config_path)
+    except config.ConfigError as exc:
+        print(f"agent-firewall: {exc}", file=sys.stderr)
+        return 2
+    sources = dashboard.Sources(
+        folder / settings.audit_log if settings.audit_log else None,
+        Approvals(folder / settings.approvals.folder) if settings.approvals else None,
+    )
+    try:
+        server = dashboard.serve(sources, port)
+    except OSError as exc:
+        print(f"agent-firewall: can't listen on 127.0.0.1:{port}: {exc}", file=sys.stderr)
+        return 2
+    print(
+        f"dashboard on http://127.0.0.1:{server.server_address[1]}  (Ctrl+C stops it)", flush=True
+    )
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m agent_firewall", description=__doc__)
     task = parser.add_mutually_exclusive_group(required=True)
@@ -69,7 +97,13 @@ def main(argv: list[str] | None = None) -> int:
     task.add_argument("--approve", metavar="ID", help="let a waiting call go ahead")
     task.add_argument("--deny", metavar="ID", help="refuse a waiting call")
     parser.add_argument("--approvals", type=Path, metavar="FOLDER", help="the approvals folder")
+    parser.add_argument("--dashboard", action="store_true", help="with --config: serve the page")
+    parser.add_argument("--port", type=int, default=8765, help="the dashboard's port")
     args = parser.parse_args(argv)
+    if args.dashboard:
+        if args.config is None:
+            parser.error("--dashboard needs --config")
+        return run_dashboard(args.config, args.port)
     if args.verify_audit:
         return verify_audit(args.verify_audit)
     if args.pending or args.approve or args.deny:
