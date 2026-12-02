@@ -1,6 +1,8 @@
 import http.client
 import json
+import re
 import threading
+from urllib.parse import urlencode
 
 import pytest
 
@@ -94,3 +96,82 @@ def test_it_listens_on_loopback_only(sources):
         assert server.server_address[0] == "127.0.0.1"
     finally:
         server.server_close()
+
+
+def page_token(port):
+    _, _, body = get(port, "/")
+    return re.search(r"name='token' value='([^']+)'", body).group(1)
+
+
+def post(port, fields, origin="own", host=None, raw=None):
+    body = raw if raw is not None else urlencode(fields).encode()
+    headers = {
+        "Host": host or f"127.0.0.1:{port}",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Content-Length": str(len(body)),
+    }
+    if origin == "own":
+        headers["Origin"] = f"http://127.0.0.1:{port}"
+    elif origin:
+        headers["Origin"] = origin
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    conn.request("POST", "/answer", body=body, headers=headers)
+    response = conn.getresponse()
+    return response.status
+
+
+ID = "aaaaaaaaaaaaaaaa"
+
+
+def answer_file(sources):
+    path = sources.approvals.answers / ID
+    return path.read_text() if path.exists() else None
+
+
+def test_the_page_carries_buttons_with_its_token(running):
+    _, _, body = get(running, "/")
+    assert "Approve" in body and "Deny" in body and len(page_token(running)) >= 32
+
+
+def test_a_form_from_our_own_page_answers_the_call(running, sources):
+    status = post(running, {"token": page_token(running), "id": ID, "decision": "approve"})
+    assert status == 303 and answer_file(sources) == "approve"
+
+
+def test_a_browser_that_sends_no_origin_still_needs_the_token(running, sources):
+    status = post(
+        running, {"token": page_token(running), "id": ID, "decision": "deny"}, origin=None
+    )
+    assert status == 303 and answer_file(sources) == "deny"
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["no token", "wrong token", "other origin", "other host", "bad choice", "too big", "bad id"],
+)
+def test_cross_site_and_malformed_answers_write_nothing(running, sources, case):
+    fields = {"token": page_token(running), "id": ID, "decision": "approve"}
+    kwargs = {}
+    if case == "no token":
+        del fields["token"]
+    elif case == "wrong token":
+        fields["token"] = "x" * 43
+    elif case == "other origin":
+        kwargs["origin"] = "https://attacker.example"
+    elif case == "other host":
+        kwargs["host"] = f"attacker.example:{running}"
+    elif case == "bad choice":
+        fields["decision"] = "maybe"
+    elif case == "too big":
+        kwargs["raw"] = b"x" * 5000
+    else:
+        fields["id"] = "../../audit"
+    assert post(running, fields, **kwargs) in (400, 403, 421)
+    assert answer_file(sources) is None
+
+
+def test_answering_twice_is_a_conflict(running, sources):
+    token = page_token(running)
+    assert post(running, {"token": token, "id": ID, "decision": "deny"}) == 303
+    assert post(running, {"token": token, "id": ID, "decision": "approve"}) == 409
+    assert answer_file(sources) == "deny"
