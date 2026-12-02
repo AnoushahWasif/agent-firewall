@@ -13,11 +13,13 @@ What it refuses, by construction:
 import json
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
+import httpx2
 import mcp_types as types
 from mcp import Client, StdioServerParameters
+from mcp.client.streamable_http import streamable_http_client
 from mcp.server import MCPServer
 from mcp.server.lowlevel import Server
 
@@ -42,9 +44,26 @@ class Upstream:
 
     name: str
     target: MCPServer | Server | StdioServerParameters | str
+    # Sent with every request to a URL target (a bearer token). Kept out of repr, so a token
+    # never ends up in a traceback or a log line.
+    headers: dict[str, str] | None = field(default=None, repr=False)
 
     def __post_init__(self):
         check_server_name(self.name)
+
+
+# The MCP SDK's own defaults: a server may hold a response stream open for a long time.
+HTTP_TIMEOUT = httpx2.Timeout(30.0, read=300.0)
+
+
+async def _open(upstream: Upstream, stack: AsyncExitStack) -> Client:
+    target = upstream.target
+    if isinstance(target, str) and upstream.headers:
+        http = await stack.enter_async_context(
+            httpx2.AsyncClient(headers=upstream.headers, timeout=HTTP_TIMEOUT)
+        )
+        target = streamable_http_client(target, http_client=http)
+    return await stack.enter_async_context(Client(target))
 
 
 class UpstreamUnavailable(RuntimeError):
@@ -164,9 +183,7 @@ def build_firewall(
             clients: dict[str, Client] = {}
             for upstream in upstreams:
                 try:
-                    clients[upstream.name] = await stack.enter_async_context(
-                        Client(upstream.target)
-                    )
+                    clients[upstream.name] = await _open(upstream, stack)
                 except Exception as exc:
                     raise UpstreamUnavailable(
                         f"tool server {upstream.name!r} didn't start"
