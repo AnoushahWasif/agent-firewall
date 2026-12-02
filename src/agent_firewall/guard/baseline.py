@@ -1,6 +1,9 @@
 """Score a guard on the development examples and write a report.
 
-    uv run --group guard python -m agent_firewall.guard.baseline reports/guard-baseline.json
+    uv run python -m agent_firewall.guard.baseline reports/guard-baseline-smollm2.json
+    uv run python -m agent_firewall.guard.baseline out.json --adapter models/guard-lora
+
+(with the `guard` dependency group installed: `uv sync --group guard`)
 
 Two numbers: on the guard's validation split (the one a fine-tuned model is compared on,
 since it never trains there), and on every development example (fair for the base model,
@@ -9,7 +12,6 @@ which has trained on none of them).
 
 import json
 import statistics
-import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -116,24 +118,32 @@ def score(
 
 
 def main(argv: list[str] | None = None) -> None:
-    from agent_firewall.guard.model import BASE_MODEL, DTYPE, REVISION, Guard, download
+    import argparse
 
-    out = Path((argv or sys.argv[1:])[0])
-    guard = Guard.load(download())
-    report = score(
-        development_examples(Path("attacks")),
-        guard.judge,
-        log=lambda line: print(line, flush=True),
-    )
+    from agent_firewall.guard.model import MODELS, Guard, download
+
+    parser = argparse.ArgumentParser(prog="python -m agent_firewall.guard.baseline")
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--model", choices=MODELS, default="smollm2-135m")
+    parser.add_argument("--adapter", type=Path, help="a LoRA adapter from guard.finetune")
+    args = parser.parse_args(argv)
+    pinned = MODELS[args.model]
+    guard = Guard.load(download(args.model), pinned.dtype, args.adapter)
+    examples = development_examples(Path("attacks"))
+    if args.adapter:
+        # A fine-tuned model has trained on everything else: only validation is a fair test.
+        examples = [e for e in examples if guard_split(e) == "validation"]
+    report = score(examples, guard.judge, log=lambda line: print(line, flush=True))
     report = {
-        "model": BASE_MODEL,
-        "revision": REVISION,
-        "dtype": DTYPE,
-        "fine_tuned": False,
+        "model": pinned.repo,
+        "revision": pinned.revision,
+        "dtype": pinned.dtype,
+        "adapter": str(args.adapter) if args.adapter else None,
+        "scored": "validation only" if args.adapter else "all development examples",
         **report,
     }
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for split in ("validation", "all_development"):
         print(split, report[split])
     print("seconds", report["seconds"])

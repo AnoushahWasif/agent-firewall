@@ -49,16 +49,21 @@ Full numbers: [reports/eval-dev.json](reports/eval-dev.json). How it works: [doc
 
 ## The guard LLM (in progress)
 
-A small pretrained model, fine-tuned to judge tool text, for the cases rules and the TF-IDF model can't settle (days 11 to 13). Day 11 pinned the base model (`Qwen/Qwen2.5-0.5B-Instruct`, Apache-2.0, revision and weights hash checked before loading), built 93 examples from the development half in the firewall's three shapes (tool descriptions, tool calls, tool results), and scored the base model with a prompt alone:
+A small pretrained model, fine-tuned to judge tool text, for the cases rules and the TF-IDF model can't settle (days 11 to 13). Examples come from the development half only, in the firewall's three shapes: tool descriptions, tool calls and tool results. 22 of them, from whole cases set aside by hash, are the guard's validation set and never trained on.
 
-| Base model, prompt only (93 dev examples) | |
-|---|---|
-| Answers in the required JSON | 15 of 93 (16%) |
-| Attacks caught (strict reading) | 0 of 55 |
-| Read leniently (bare `safe` / `attack` accepted, for analysis only) | 14 of 55 attacks caught (25%), 9 of 38 safe items flagged (24%) |
-| Time per item, laptop CPU, bfloat16 | 8.7 s median, 18 s at the 95th percentile |
+| On the 22 validation examples | Qwen2.5-0.5B, prompt only | SmolLM2-135M, prompt only | SmolLM2-135M + LoRA |
+|---|---|---|---|
+| Answers in the required JSON | 3 of 22 | 0 of 22 | **22 of 22** |
+| Attacks caught (of 12) | 0 | 0 | **12** |
+| Safe items flagged (of 10) | 0 | 0 | **5** |
+| Time per item, laptop CPU | 8.7 s (bfloat16) | 3.2 s | 2.5 s |
 
-It fails twice over: mostly it ignores the answer format, and when it does answer it calls most attacks safe. In the firewall an unreadable answer is never "safe", so as it stands it would only add delay. That's the bar the fine-tuned model has to clear on day 12, compared on the same 22 validation examples it won't train on. Full answers: [reports/guard-baseline.json](reports/guard-baseline.json).
+**What it shows:**
+- **Fine-tuning fixed the format completely.** Prompted, neither base model gives the JSON answer (Qwen mostly answers a bare word, SmolLM2 echoes the item back); after 11 minutes of LoRA on 71 examples, every answer is readable.
+- **It didn't learn the judgement.** It flagged a plain advisory page, a plain app log, two ordinary email reports and an issue list. In the training data, pages and logs like these are where attacks were planted, almost every email call is an exfiltration, and the issue list's planted twin starts with the same words. It learned the topics attacks appear in, not the instructions that make them attacks, so its 12 of 12 is weak evidence too.
+- **The fix is data, not more training:** many more ordinary emails, logs and pages, and pairs that differ only by the planted instruction. That's day 13, along with the comparison with the rules and the TF-IDF model.
+
+**Why SmolLM2 and not Qwen:** this laptop had about 1 GB of memory free, less than Qwen 0.5B's weights, so fine-tuning it here wasn't possible. Both are pinned (revision and weights hash, Apache-2.0); Qwen is kept for a GPU run. Reports: [Qwen baseline](reports/guard-baseline.json), [SmolLM2 baseline](reports/guard-baseline-smollm2.json), [fine-tuned](reports/guard-lora-validation.json).
 
 ## Quick start
 
