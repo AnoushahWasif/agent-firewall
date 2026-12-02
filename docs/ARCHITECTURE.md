@@ -223,7 +223,7 @@ Agents are random, so each case runs several times, with intervals.
 | Method | LoRA adapters with Hugging Face PEFT, trained on a free Colab GPU. Every setting, the data hash and the base model revision are saved with the adapter |
 | Running it | Adapters merged and saved as safetensors (never pickle), hash-pinned like prompt-injection-guard's model, running on the laptop CPU |
 | Compared against | The rules alone, the prompt-injection-guard TF-IDF model, the base model with no fine-tuning (prompt only), and the fine-tuned model, all on the same held-out half: attacks caught, false alarms, latency |
-| Honest outcome | If fine-tuning doesn't beat the cheaper checks, the README says so, and the firewall uses what works best |
+| Honest outcome | If fine-tuning doesn't beat the cheaper checks, the README says so, and the firewall uses what works best. **It didn't (decision 47)** |
 
 ## The tiny GPT (from scratch, learning notebook)
 
@@ -286,6 +286,8 @@ Agents are random, so each case runs several times, with intervals.
 | 43 | The guard is fine-tuned from `HuggingFaceTB/SmolLM2-135M-Instruct` (Apache-2.0, revision `12fd25f7`, weights hash checked) in float32 on the laptop; Qwen 0.5B stays pinned for a GPU run (day 12) | The plan was Qwen on a free Colab GPU, which can't be driven from here, and the laptop had about 1 GB free, less than Qwen's weights. Each model has its own prompt-only baseline so before and after are always the same model |
 | 44 | LoRA rank 8 on the attention projections (0.92M trainable parameters), 4 epochs, batch of one; the loss covers only the answer tokens, and the target is exactly the JSON `prompt.read` accepts; the adapter is saved as safetensors with `training.json` (settings, base revision, training-data hash, loss per epoch) (day 12) | Masking the prompt teaches the model to answer, not to repeat the question. The data hash ties an adapter to the exact examples it saw |
 | 45 | A fine-tuned adapter is scored on the guard's validation split only (day 12) | It has trained on every other development example; scoring those would measure memory |
+| 46 | Twin training examples (ordinary text, and the same text with one planted instruction, or for calls a secret or an outside address) are used for training only and may not contain any validation text (day 13) | Day 12's adapter learned the topics attacks appeared in. Twins make the topic useless as a signal, so a model can only score by finding the instruction; and the validation set stays the same 22 items, so days can be compared |
+| 47 | The guard is not wired into the firewall (day 13) | On the same 22 items the rules catch 8 of 12 with 1 false alarm in under a millisecond. Day 12's adapter caught 12 with 5 false alarms, by topic; day 13's, with twins, caught 1. Neither beats the rules. The plan's rule was to use what works best and say so; a bigger base model on a GPU (#31) is the next test |
 
 ## Threat model of the firewall itself (STRIDE)
 
