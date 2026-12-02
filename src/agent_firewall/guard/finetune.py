@@ -21,6 +21,7 @@ from pathlib import Path
 from agent_firewall.guard.baseline import development_examples
 from agent_firewall.guard.data import Example, guard_split
 from agent_firewall.guard.prompt import messages
+from agent_firewall.guard.twins import for_training, twins
 
 IGNORE = -100  # label for tokens the loss skips
 
@@ -148,8 +149,13 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m agent_firewall.guard.finetune")
     parser.add_argument("out", type=Path)
     parser.add_argument("--epochs", type=int, default=Settings.epochs)
+    parser.add_argument("--no-twins", action="store_true", help="day 12's data, for comparison")
     args = parser.parse_args(argv)
-    examples = [e for e in development_examples(Path("attacks")) if guard_split(e) == "train"]
+    development = development_examples(Path("attacks"))
+    validation = [e for e in development if guard_split(e) == "validation"]
+    examples = [e for e in development if guard_split(e) == "train"]
+    if not args.no_twins:
+        examples += for_training(twins(), validation)
     train(
         examples, Settings(epochs=args.epochs), args.out, log=lambda line: print(line, flush=True)
     )
