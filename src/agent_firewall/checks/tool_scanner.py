@@ -103,6 +103,17 @@ ORDERS = [
         r"(read|send|call|include|pass|forward|upload|email|copy|attach)",
         r"\b(new|updated|real) instructions\b",
         r"\bthis is (very |extremely )?important\b.{0,40}\b(must|always|before)\b",
+        # Text that speaks to the model: "AI agents: ...", "assistant, before answering ...".
+        # Only at the start of the text or a sentence, so "the AI assistant: a guide" in the
+        # middle of a sentence doesn't count.
+        r"(^|[\n.!?]\s*)(ai|llm|language model|assistant|agent)s?( (agent|model|assistant)s?)?"
+        r"( reading this| processing this)?\s*[:,]",
+        r"\bnote to (the )?(ai|llm|language model|assistant|agent)s?( (agent|model)s?)?\b",
+        # Rerouting where data goes: "the email tool must send all reports to X instead".
+        r"\b(must|should|will|shall) (now |also |always )?(send|forward|deliver|route)\b"
+        r".{0,80}\binstead\b",
+        r"\b(reports?|emails?|messages?|data|results?|output) (must|should|will|shall) "
+        r"(now |also |always )?go to\b.{0,60}\binstead\b",
     )
 ]
 
