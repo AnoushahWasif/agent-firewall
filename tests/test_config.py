@@ -42,7 +42,7 @@ env = { LANG = "C.UTF-8" }
         ("servers = {}", "at least 1"),
         ('[servers.Files]\ncommand = "x"', "lower-case"),
         ('[servers.a__b]\ncommand = "x"', "lower-case"),
-        ("[servers.files]\nargs = []", "required"),
+        ("[servers.files]\nargs = []", "either a command or a url"),
         ('[servers.files]\ncommand = "x"\nshell = true', "not permitted"),
         ('[servers.files]\ncommand = ""', "at least 1"),
         ("[servers.files\ncommand = 1", "isn't valid TOML"),
