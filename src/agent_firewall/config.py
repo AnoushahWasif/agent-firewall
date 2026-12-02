@@ -30,6 +30,7 @@ from mcp import StdioServerParameters
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from agent_firewall import policy as policy_file
+from agent_firewall.audit import AuditLog
 from agent_firewall.checks.injection_model import InjectionModel, ModelIntegrityError
 from agent_firewall.checks.injection_model import load as load_model
 from agent_firewall.checks.pins import PinStore
@@ -64,6 +65,7 @@ class FirewallConfig(BaseModel):
 
     policy: str = Field(min_length=1, max_length=500)
     pins: str | None = Field(default=None, min_length=1, max_length=500)
+    audit_log: str | None = Field(default=None, min_length=1, max_length=500)
     injection_model: ModelConfig | None = None
     servers: dict[str, ServerConfig] = Field(min_length=1, max_length=MAX_SERVERS)
 
@@ -81,6 +83,7 @@ class Setup:
     gate: ToolGate
     policy: policy_file.PolicyEngine
     model: InjectionModel | None = None
+    audit: AuditLog | None = None
 
 
 def load(path: Path) -> Setup:
@@ -120,4 +123,10 @@ def load(path: Path) -> Setup:
             )
         except ModelIntegrityError as exc:
             raise ConfigError(f"injection model: {exc}") from exc
-    return Setup(upstreams, ToolGate(pins), engine, model)
+    audit = None
+    if config.audit_log is not None:
+        try:
+            audit = AuditLog(folder / config.audit_log)
+        except (OSError, ValueError) as exc:
+            raise ConfigError(f"audit log: {exc}") from exc
+    return Setup(upstreams, ToolGate(pins), engine, model, audit)
