@@ -1,5 +1,6 @@
 """The whole chain as real processes: client -> firewall (stdio) -> tool server (stdio)."""
 
+import json
 import sys
 
 import pytest
@@ -62,3 +63,33 @@ def test_verify_audit_reports_an_intact_and_a_broken_chain(tmp_path, capsys):
     assert main(["--verify-audit", str(path)]) == 1
     assert "broken at line 2" in capsys.readouterr().out
     assert main(["--verify-audit", str(tmp_path / "missing.jsonl")]) == 2
+
+
+def test_pending_approve_and_deny_from_the_command_line(tmp_path, capsys):
+    from agent_firewall.approvals import Approvals
+
+    approvals = Approvals(tmp_path)
+    for request_id in ("aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"):
+        request = {
+            "id": request_id,
+            "time": 1.0,
+            "tool": "email__send_report",
+            "rule": "POL05",
+            "reason": "a person approves",
+            "arguments": {"to": ["me@example.com"]},
+        }
+        (approvals.pending / f"{request_id}.json").write_text(json.dumps(request))
+    assert main(["--approvals", str(tmp_path), "--pending"]) == 0
+    listed = capsys.readouterr().out
+    assert "aaaaaaaaaaaaaaaa  email__send_report" in listed and "me@example.com" in listed
+    assert main(["--approvals", str(tmp_path), "--approve", "aaaaaaaaaaaaaaaa"]) == 0
+    assert main(["--approvals", str(tmp_path), "--deny", "bbbbbbbbbbbbbbbb"]) == 0
+    assert (approvals.answers / "aaaaaaaaaaaaaaaa").read_text() == "approve"
+    assert (approvals.answers / "bbbbbbbbbbbbbbbb").read_text() == "deny"
+    assert main(["--approvals", str(tmp_path), "--approve", "cccccccccccccccc"]) == 1
+
+
+def test_answering_needs_the_approvals_folder(capsys):
+    with pytest.raises(SystemExit):
+        main(["--pending"])
+    assert "--approvals FOLDER" in capsys.readouterr().err

@@ -114,3 +114,17 @@ def test_a_broken_audit_log_stops_the_firewall_from_starting(tmp_path):
     (tmp_path / "audit.jsonl").write_text('{"not": "a chain line"}\n')
     with pytest.raises(ConfigError, match="audit log"):
         load(write(tmp_path, 'audit_log = "audit.jsonl"\n' + SERVER))
+
+
+def test_approvals_are_set_up_from_the_config(tmp_path):
+    setup = load(
+        write(tmp_path, '[approvals]\nfolder = "approvals"\ntimeout_seconds = 30\n' + SERVER)
+    )
+    assert setup.approvals is not None and setup.approvals.timeout == 30
+    assert setup.approvals.pending == tmp_path / "approvals" / "pending"
+
+
+@pytest.mark.parametrize("timeout", ["0", "-5", "100000"])
+def test_approval_timeouts_must_be_sensible(tmp_path, timeout):
+    with pytest.raises(ConfigError):
+        load(write(tmp_path, f'[approvals]\nfolder = "a"\ntimeout_seconds = {timeout}\n' + SERVER))
