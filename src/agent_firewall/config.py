@@ -16,18 +16,27 @@
     args = ["-m", "agent_firewall.tools", "email", "--outbox", "outbox"]
     env = { LANG = "C.UTF-8" }    # only what's listed here is added (see below)
 
+    [servers.tickets]             # a remote server, over Streamable HTTP
+    url = "https://tickets.example.com/mcp"
+    token_env = "TICKETS_TOKEN"   # sent as a bearer token; the secret stays out of this file
+
 Tool servers start in the config file's folder. They get a minimal environment (PATH, TEMP and
 the like, from the MCP SDK) plus only the variables listed under `env`, so secrets in the
 firewall's own environment never reach them.
+
+A server `url` must be https, or plain http to this machine only: anything else would send the
+calls and their results unencrypted across a network.
 """
 
+import os
 import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from mcp import StdioServerParameters
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from agent_firewall import policy as policy_file
 from agent_firewall.approvals import Approvals
@@ -40,18 +49,44 @@ from agent_firewall.proxy.naming import check_server_name
 from agent_firewall.proxy.server import Upstream
 
 MAX_SERVERS = 20
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
 class ConfigError(ValueError):
     pass
 
 
+def check_url(url: str) -> None:
+    parts = urlsplit(url)
+    if parts.username is not None or parts.password is not None:
+        raise ValueError("put no user or password in a server url: use token_env")
+    if parts.scheme == "https" and parts.hostname:
+        return
+    if parts.scheme == "http" and parts.hostname in LOOPBACK:
+        return
+    raise ValueError("a server url must be https (plain http only to 127.0.0.1, localhost or ::1)")
+
+
 class ServerConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    command: str = Field(min_length=1, max_length=500)
+    command: str | None = Field(default=None, min_length=1, max_length=500)
     args: list[str] = Field(default_factory=list, max_length=50)
     env: dict[str, str] = Field(default_factory=dict, max_length=50)
+    url: str | None = Field(default=None, min_length=1, max_length=2000)
+    token_env: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,99}$")
+
+    @model_validator(mode="after")
+    def command_or_url(self):
+        if (self.command is None) == (self.url is None):
+            raise ValueError("a server needs either a command or a url")
+        if self.url is not None:
+            if self.args or self.env:
+                raise ValueError("args and env are for a command, not a url")
+            check_url(self.url)
+        elif self.token_env is not None:
+            raise ValueError("token_env is for a url server")
+        return self
 
 
 class ModelConfig(BaseModel):
@@ -111,10 +146,9 @@ def settings(path: Path) -> tuple[FirewallConfig, Path]:
         raise ConfigError(f"{path}: {exc.errors()[0]['msg']}") from exc
 
 
-def load(path: Path) -> Setup:
-    config, folder = settings(path)
-    upstreams = [
-        Upstream(
+def upstream(name: str, server: ServerConfig, folder: Path) -> Upstream:
+    if server.url is None:
+        return Upstream(
             name,
             StdioServerParameters(
                 command=sys.executable if server.command == "python" else server.command,
@@ -123,8 +157,18 @@ def load(path: Path) -> Setup:
                 cwd=folder,
             ),
         )
-        for name, server in config.servers.items()
-    ]
+    headers = None
+    if server.token_env is not None:
+        token = os.environ.get(server.token_env, "")
+        if not token:
+            raise ConfigError(f"server {name!r}: environment variable {server.token_env} isn't set")
+        headers = {"Authorization": f"Bearer {token}"}
+    return Upstream(name, server.url, headers)
+
+
+def load(path: Path) -> Setup:
+    config, folder = settings(path)
+    upstreams = [upstream(name, server, folder) for name, server in config.servers.items()]
     pins = PinStore(folder / config.pins if config.pins else None)
     try:
         engine = policy_file.PolicyEngine(policy_file.load(folder / config.policy))
