@@ -3,6 +3,7 @@
 
 policy = "policy.toml"
 pins = "pins.json"  # tool pins (rug-pull protection), next to this file
+audit_log = "audit.jsonl"  # one chained line per decision; check with --verify-audit
 
 # Optional: prompt-injection-guard's model for the result scanner (see the README).
 # [injection_model]

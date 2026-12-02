@@ -21,11 +21,12 @@ from mcp import Client, StdioServerParameters
 from mcp.server import MCPServer
 from mcp.server.lowlevel import Server
 
+from agent_firewall.audit import AuditLog
 from agent_firewall.checks.injection_model import InjectionModel
 from agent_firewall.checks.leaks import copied_output, personal_data, secret_in_arguments
 from agent_firewall.checks.memory import OutputMemory
 from agent_firewall.checks.result_scanner import decide, fence, scan_result
-from agent_firewall.checks.verdict import Decision, Verdict, combine
+from agent_firewall.checks.verdict import ALLOWED, Decision, Verdict, combine
 from agent_firewall.policy import Policy, PolicyEngine, ToolPolicy, not_allowed
 from agent_firewall.proxy.gate import Listing, ToolGate, shown
 from agent_firewall.proxy.naming import SEP, check_server_name, public_name, split_name
@@ -121,17 +122,25 @@ def build_firewall(
     model: InjectionModel | None = None,
     enforce: bool = True,
     observe: Callable[[str, str, Decision], None] | None = None,
+    audit: AuditLog | None = None,
 ) -> Server[dict[str, Any]]:
     """`enforce=False` lists and routes everything with no checks at all: the same plumbing as
     the real firewall, used by the evaluation to measure what gets through without it.
 
     `observe(stage, tool, decision)` hears every decision that isn't a plain allow, at
-    "list", "call" or "result": the hook the audit log and the evaluation build on."""
+    "list", "call" or "result": the hook the evaluation builds on. `audit` gets the same,
+    plus every call that was allowed, so the log also says who called what."""
     gate = gate or ToolGate()
 
     def seen(stage: str, name: str, decision: Decision | None) -> None:
-        if observe is not None and decision is not None and decision.verdict is not Verdict.ALLOW:
+        if decision is None or decision.verdict is Verdict.ALLOW:
+            if audit is not None and stage == "call":
+                audit.record(stage, name, decision or ALLOWED)
+            return
+        if observe is not None:
             observe(stage, name, decision)
+        if audit is not None:
+            audit.record(stage, name, decision)
 
     policy = policy or allow_every_server(upstreams)
     names = [u.name for u in upstreams]

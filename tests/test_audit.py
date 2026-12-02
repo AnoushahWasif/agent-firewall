@@ -1,0 +1,95 @@
+import json
+
+import pytest
+
+from agent_firewall.audit import GENESIS, AuditLog, verify
+from agent_firewall.checks.verdict import Decision, Verdict
+
+
+def decision(verdict=Verdict.BLOCK, rule="POL01", reason="the policy doesn't allow this tool"):
+    return Decision(verdict, rule, reason)
+
+
+def write(path, count=4):
+    log = AuditLog(path, clock=iter(range(1000, 2000)).__next__)
+    for i in range(count):
+        log.record("call", f"files__tool{i}", decision())
+    return log
+
+
+def lines(path):
+    return path.read_text(encoding="utf-8").splitlines()
+
+
+def test_a_fresh_log_verifies_and_reports_its_head(tmp_path):
+    log = write(tmp_path / "audit.jsonl")
+    result = verify(tmp_path / "audit.jsonl")
+    assert result.ok and result.lines == 4 and result.head == log.head != GENESIS
+    first = json.loads(lines(tmp_path / "audit.jsonl")[0])
+    assert first["prev"] == GENESIS and first["verdict"] == "BLOCK" and first["rule"] == "POL01"
+
+
+def test_editing_a_line_breaks_the_chain_at_the_next_one(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    write(path)
+    rows = lines(path)
+    rows[1] = rows[1].replace('"BLOCK"', '"ALLOW"')
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    result = verify(path)
+    assert not result.ok and result.broken_at == 3
+
+
+@pytest.mark.parametrize("change", ["delete", "swap", "garbage", "extra field"])
+def test_deleting_reordering_or_corrupting_lines_is_found(tmp_path, change):
+    path = tmp_path / "audit.jsonl"
+    write(path)
+    rows = lines(path)
+    if change == "delete":
+        del rows[1]
+    elif change == "swap":
+        rows[1], rows[2] = rows[2], rows[1]
+    elif change == "garbage":
+        rows[2] = "{not json"
+    else:
+        entry = json.loads(rows[0])
+        entry["note"] = "x"
+        rows[0] = json.dumps(entry, sort_keys=True)
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    assert not verify(path).ok
+
+
+def test_the_last_line_is_only_protected_by_an_anchored_head(tmp_path):
+    """What the chain can't do alone: the last line has nothing after it to vouch for it.
+    Comparing with the head kept elsewhere catches the edit."""
+    path = tmp_path / "audit.jsonl"
+    anchored = write(path).head
+    rows = lines(path)
+    rows[-1] = rows[-1].replace('"BLOCK"', '"ALLOW"')
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    result = verify(path)
+    assert result.ok and result.head != anchored
+
+
+def test_a_reopened_log_continues_the_chain(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    write(path, count=2)
+    write(path, count=2)
+    assert verify(path).ok and verify(path).lines == 4
+
+
+def test_a_broken_log_is_not_appended_to(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    write(path)
+    rows = lines(path)
+    del rows[0]
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="broken at line 1"):
+        AuditLog(path)
+
+
+def test_allows_are_logged_with_their_verdict(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    AuditLog(path).record(
+        "call", "files__read_file", Decision(Verdict.ALLOW, "OK", "no check objected")
+    )
+    assert json.loads(lines(path)[0])["verdict"] == "ALLOW"

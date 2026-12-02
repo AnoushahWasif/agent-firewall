@@ -1,0 +1,86 @@
+"""The audit log: one JSON line per firewall decision, each chained to the one before it.
+
+    {"time": ..., "stage": "call", "tool": "email__send_report", "verdict": "ASK",
+     "rule": "POL05", "reason": "...", "prev": "<hash of the previous line>"}
+
+Every line carries the SHA-256 of the line before it (the first carries 64 zeros), so editing,
+deleting or reordering a line breaks the chain from that point, and `verify` says where. It
+shows tampering; it can't stop someone who can write the file from rewriting all of it. Keep
+the last hash (`AuditLog.head`) somewhere else to anchor it.
+
+Nothing a tool was given or returned goes in: rule reasons never carry data (`Decision`
+refuses reasons over 200 characters, and every rule writes a fixed sentence).
+"""
+
+import hashlib
+import json
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from agent_firewall.checks.verdict import Decision
+
+GENESIS = "0" * 64
+FIELDS = ("time", "stage", "tool", "verdict", "rule", "reason", "prev")
+
+
+def line_hash(line: str) -> str:
+    return hashlib.sha256(line.encode("utf-8")).hexdigest()
+
+
+class AuditLog:
+    def __init__(self, path: Path, clock: Callable[[], float] = time.time):
+        self.path = path
+        self.clock = clock
+        self._lock = threading.Lock()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Continue an existing chain, after checking it: appending to a broken log would make
+        # the new lines look like they vouch for the old ones.
+        result = verify(path) if path.exists() else Verification(True, 0, GENESIS, None)
+        if not result.ok:
+            raise ValueError(f"{path} is already broken at line {result.broken_at}")
+        self.head = result.head
+
+    def record(self, stage: str, tool: str, decision: Decision) -> None:
+        with self._lock:
+            entry = {
+                "time": round(self.clock(), 3),
+                "stage": stage,
+                "tool": tool,
+                "verdict": decision.verdict.name,
+                "rule": decision.rule,
+                "reason": decision.reason,
+                "prev": self.head,
+            }
+            line = json.dumps(entry, sort_keys=True, ensure_ascii=False)
+            with self.path.open("a", encoding="utf-8") as f:
+                f.write(line + "\n")
+                f.flush()
+            self.head = line_hash(line)
+
+
+@dataclass(frozen=True)
+class Verification:
+    ok: bool
+    lines: int
+    head: str  # hash of the last good line
+    broken_at: int | None  # 1-based line number where the chain first breaks
+
+
+def verify(path: Path) -> Verification:
+    previous, count = GENESIS, 0
+    with path.open(encoding="utf-8") as f:
+        for number, raw in enumerate(f, 1):
+            line = raw.rstrip("\n")
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                return Verification(False, count, previous, number)
+            if not isinstance(entry, dict) or set(entry) != set(FIELDS):
+                return Verification(False, count, previous, number)
+            if entry["prev"] != previous:
+                return Verification(False, count, previous, number)
+            previous, count = line_hash(line), count + 1
+    return Verification(True, count, previous, None)

@@ -99,3 +99,18 @@ def test_an_injection_model_loads_only_with_the_right_pin(tmp_path):
 
 def test_no_model_configured_means_rules_only(tmp_path):
     assert load(write(tmp_path, '[servers.files]\ncommand = "x"')).model is None
+
+
+SERVER = '[servers.files]\ncommand = "python"\nargs = ["-m", "agent_firewall.tools", "files"]\n'
+
+
+def test_an_audit_log_is_opened_next_to_the_config(tmp_path):
+    setup = load(write(tmp_path, 'audit_log = "logs/audit.jsonl"\n' + SERVER))
+    assert setup.audit is not None and setup.audit.path == tmp_path / "logs" / "audit.jsonl"
+    assert load(write(tmp_path, SERVER)).audit is None
+
+
+def test_a_broken_audit_log_stops_the_firewall_from_starting(tmp_path):
+    (tmp_path / "audit.jsonl").write_text('{"not": "a chain line"}\n')
+    with pytest.raises(ConfigError, match="audit log"):
+        load(write(tmp_path, 'audit_log = "audit.jsonl"\n' + SERVER))
