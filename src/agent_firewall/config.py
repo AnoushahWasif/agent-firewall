@@ -30,6 +30,7 @@ from mcp import StdioServerParameters
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from agent_firewall import policy as policy_file
+from agent_firewall.approvals import Approvals
 from agent_firewall.audit import AuditLog
 from agent_firewall.checks.injection_model import InjectionModel, ModelIntegrityError
 from agent_firewall.checks.injection_model import load as load_model
@@ -60,12 +61,20 @@ class ModelConfig(BaseModel):
     manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class ApprovalsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    folder: str = Field(min_length=1, max_length=500)
+    timeout_seconds: float = Field(default=120.0, gt=0, le=3600)
+
+
 class FirewallConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     policy: str = Field(min_length=1, max_length=500)
     pins: str | None = Field(default=None, min_length=1, max_length=500)
     audit_log: str | None = Field(default=None, min_length=1, max_length=500)
+    approvals: ApprovalsConfig | None = None
     injection_model: ModelConfig | None = None
     servers: dict[str, ServerConfig] = Field(min_length=1, max_length=MAX_SERVERS)
 
@@ -84,6 +93,7 @@ class Setup:
     policy: policy_file.PolicyEngine
     model: InjectionModel | None = None
     audit: AuditLog | None = None
+    approvals: Approvals | None = None
 
 
 def load(path: Path) -> Setup:
@@ -129,4 +139,9 @@ def load(path: Path) -> Setup:
             audit = AuditLog(folder / config.audit_log)
         except (OSError, ValueError) as exc:
             raise ConfigError(f"audit log: {exc}") from exc
-    return Setup(upstreams, ToolGate(pins), engine, model, audit)
+    approvals = None
+    if config.approvals is not None:
+        approvals = Approvals(
+            folder / config.approvals.folder, timeout=config.approvals.timeout_seconds
+        )
+    return Setup(upstreams, ToolGate(pins), engine, model, audit, approvals)

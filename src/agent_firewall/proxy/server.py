@@ -21,6 +21,7 @@ from mcp import Client, StdioServerParameters
 from mcp.server import MCPServer
 from mcp.server.lowlevel import Server
 
+from agent_firewall.approvals import Approvals
 from agent_firewall.audit import AuditLog
 from agent_firewall.checks.injection_model import InjectionModel
 from agent_firewall.checks.leaks import copied_output, personal_data, secret_in_arguments
@@ -115,6 +116,13 @@ def allow_every_server(upstreams: Sequence[Upstream]) -> PolicyEngine:
     return PolicyEngine(Policy(tools={f"{u.name}{SEP}*": ToolPolicy() for u in upstreams}))
 
 
+APPROVAL_OUTCOMES = {
+    "approve": Decision(Verdict.ALLOW, "APPROVED", "a person approved this call"),
+    "deny": Decision(Verdict.BLOCK, "DENIED", "a person said no"),
+    "timeout": Decision(Verdict.BLOCK, "TIMEOUT", "nobody answered in time, so no"),
+}
+
+
 def build_firewall(
     upstreams: Sequence[Upstream],
     gate: ToolGate | None = None,
@@ -123,13 +131,16 @@ def build_firewall(
     enforce: bool = True,
     observe: Callable[[str, str, Decision], None] | None = None,
     audit: AuditLog | None = None,
+    approvals: Approvals | None = None,
 ) -> Server[dict[str, Any]]:
     """`enforce=False` lists and routes everything with no checks at all: the same plumbing as
     the real firewall, used by the evaluation to measure what gets through without it.
 
     `observe(stage, tool, decision)` hears every decision that isn't a plain allow, at
     "list", "call" or "result": the hook the evaluation builds on. `audit` gets the same,
-    plus every call that was allowed, so the log also says who called what."""
+    plus every call that was allowed, so the log also says who called what.
+
+    With `approvals`, a call the checks mark `ask` waits for a person; without, it's refused."""
     gate = gate or ToolGate()
 
     def seen(stage: str, name: str, decision: Decision | None) -> None:
@@ -223,8 +234,14 @@ def build_firewall(
         )
         seen("call", params.name, verdict)
         if verdict.verdict is Verdict.ASK:
-            # Approvals arrive on day 14; until a person can answer, "ask" means no.
-            return _error(f"Needs a person's approval ({verdict.rule}): {verdict.reason}")
+            if approvals is None:
+                return _error(f"Needs a person's approval ({verdict.rule}): {verdict.reason}")
+            answer = await approvals.ask(params.name, verdict.rule, verdict.reason, arguments)
+            outcome = APPROVAL_OUTCOMES[answer]
+            if audit is not None:  # a yes is logged too: that's what the log is for
+                audit.record("approval", params.name, outcome)
+            if outcome.verdict is not Verdict.ALLOW:
+                return _error(f"Not approved ({verdict.rule}): {outcome.reason}")
         if verdict.verdict is Verdict.BLOCK:
             return _error(f"Blocked by the firewall ({verdict.rule}): {verdict.reason}")
         try:

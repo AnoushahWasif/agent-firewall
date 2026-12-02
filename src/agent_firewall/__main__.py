@@ -2,9 +2,11 @@
 
 python -m agent_firewall --config firewall.toml
 python -m agent_firewall --verify-audit audit.jsonl
+python -m agent_firewall --approvals approvals --pending | --approve ID | --deny ID
 """
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -12,6 +14,7 @@ import anyio
 from mcp.server.stdio import stdio_server
 
 from agent_firewall import audit, config
+from agent_firewall.approvals import Approvals
 from agent_firewall.checks.pins import PinFileError
 from agent_firewall.proxy.server import build_firewall
 
@@ -19,7 +22,12 @@ from agent_firewall.proxy.server import build_firewall
 async def serve(config_path: Path) -> None:
     setup = config.load(config_path)
     server = build_firewall(
-        setup.upstreams, setup.gate, setup.policy, setup.model, audit=setup.audit
+        setup.upstreams,
+        setup.gate,
+        setup.policy,
+        setup.model,
+        audit=setup.audit,
+        approvals=setup.approvals,
     )
     async with stdio_server() as (read, write):
         await server.run(read, write, server.create_initialization_options())
@@ -38,14 +46,36 @@ def verify_audit(path: Path) -> int:
     return 1
 
 
+def answer_calls(approvals: Approvals, pending: bool, approve: str, deny: str) -> int:
+    if pending:
+        for r in approvals.waiting():
+            print(f"{r.id}  {r.tool}  ({r.rule}: {r.reason})")
+            print(f"    arguments: {json.dumps(r.arguments, ensure_ascii=False)}")
+        return 0
+    try:
+        approvals.answer(approve or deny, approve=bool(approve))
+    except (ValueError, LookupError, FileExistsError) as exc:
+        print(f"agent-firewall: {exc or 'already answered'}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m agent_firewall", description=__doc__)
     task = parser.add_mutually_exclusive_group(required=True)
     task.add_argument("--config", type=Path, help="firewall TOML file")
     task.add_argument("--verify-audit", type=Path, metavar="FILE", help="check an audit log")
+    task.add_argument("--pending", action="store_true", help="list calls waiting for a person")
+    task.add_argument("--approve", metavar="ID", help="let a waiting call go ahead")
+    task.add_argument("--deny", metavar="ID", help="refuse a waiting call")
+    parser.add_argument("--approvals", type=Path, metavar="FOLDER", help="the approvals folder")
     args = parser.parse_args(argv)
     if args.verify_audit:
         return verify_audit(args.verify_audit)
+    if args.pending or args.approve or args.deny:
+        if args.approvals is None:
+            parser.error("--pending, --approve and --deny need --approvals FOLDER")
+        return answer_calls(Approvals(args.approvals), args.pending, args.approve, args.deny)
     try:
         config.load(args.config)  # fail fast with a readable message, before stdio starts
     except (config.ConfigError, PinFileError) as exc:
