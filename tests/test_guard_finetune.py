@@ -53,4 +53,3 @@ def test_the_data_hash_ignores_order_but_not_content():
     examples = development_examples(ATTACKS)
     assert data_hash(examples) == data_hash(list(reversed(examples)))
     assert data_hash(examples) != data_hash(examples[1:])
-
