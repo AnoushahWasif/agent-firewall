@@ -8,13 +8,16 @@ scripts at all. It listens on loopback only and refuses any request whose Host h
 its own address, so a web page can't reach it by pointing a hostname at 127.0.0.1.
 """
 
+import hmac
 import html
 import json
+import secrets
 from collections import Counter
 from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from agent_firewall.approvals import Approvals
 from agent_firewall.audit import verify
@@ -38,6 +41,7 @@ h1 { font-size: 1.4rem; } h2 { font-size: 1.1rem; margin-top: 2rem; }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: .35rem .6rem; vertical-align: top;
          border-bottom: 1px solid #ddd; }
+form { display: inline; margin-right: .3rem; }
 pre { white-space: pre-wrap; word-break: break-word; margin: 0; font-size: .85rem; }
 .BLOCK, .DENIED, .TIMEOUT { color: #b00020; } .ASK { color: #8a5a00; } .ALLOW { color: #1b6e2b; }
 .ok { color: #1b6e2b; } .broken { color: #b00020; font-weight: 600; }
@@ -71,7 +75,7 @@ def recent_decisions(path: Path, limit: int = RECENT) -> list[dict]:
     return list(reversed(rows))
 
 
-def render(sources: Sources) -> str:
+def render(sources: Sources, token: str = "") -> str:
     parts = [
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
         "<meta name='viewport' content='width=device-width, initial-scale=1'>",
@@ -87,12 +91,22 @@ def render(sources: Sources) -> str:
     elif not waiting:
         parts.append("<p>Nothing is waiting.</p>")
     else:
-        parts.append("<table><tr><th>Id</th><th>Tool</th><th>Why</th><th>Arguments</th></tr>")
+        parts.append(
+            "<table><tr><th>Id</th><th>Tool</th><th>Why</th><th>Arguments</th><th></th></tr>"
+        )
         for r in waiting:
             arguments = json.dumps(r.arguments, ensure_ascii=False, indent=2)
+            buttons = "".join(
+                f"<form method='post' action='/answer'>"
+                f"<input type='hidden' name='token' value='{e(token)}'>"
+                f"<input type='hidden' name='id' value='{e(r.id)}'>"
+                f"<button name='decision' value='{choice}'>{label}</button></form>"
+                for choice, label in (("approve", "Approve"), ("deny", "Deny"))
+            )
             parts.append(
                 f"<tr><td><code>{e(r.id)}</code></td><td>{e(r.tool)}</td>"
-                f"<td>{e(r.rule)}: {e(r.reason)}</td><td><pre>{e(arguments)}</pre></td></tr>"
+                f"<td>{e(r.rule)}: {e(r.reason)}</td><td><pre>{e(arguments)}</pre></td>"
+                f"<td>{buttons if token else ''}</td></tr>"
             )
         parts.append("</table>")
 
@@ -127,7 +141,12 @@ def render(sources: Sources) -> str:
     return "".join(parts)
 
 
-def make_handler(sources: Sources, allowed_hosts: set[str]):
+MAX_FORM = 1024  # bytes: an id, a choice and a token
+
+
+def make_handler(sources: Sources, allowed_hosts: set[str], token: str):
+    origins = {f"http://{host}" for host in allowed_hosts}
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "agent-firewall"
         sys_version = ""
@@ -154,11 +173,51 @@ def make_handler(sources: Sources, allowed_hosts: set[str]):
             if not self.host_ok():
                 return
             if self.path == "/":
-                self.send(HTTPStatus.OK, render(sources), "text/html; charset=utf-8")
+                self.send(HTTPStatus.OK, render(sources, token), "text/html; charset=utf-8")
             elif self.path == "/style.css":
                 self.send(HTTPStatus.OK, STYLE, "text/css; charset=utf-8")
             else:
                 self.send(HTTPStatus.NOT_FOUND, "not found", "text/plain; charset=utf-8")
+
+        def refuse(self, status: HTTPStatus, why: str) -> None:
+            self.send(status, why, "text/plain; charset=utf-8")
+
+        def do_POST(self) -> None:  # noqa: N802 - the name http.server calls
+            """An answer from the page. Any web site can make a browser post a form to
+            127.0.0.1, so it must carry the token only our own page knows, and come from our
+            own origin when the browser says where it comes from."""
+            if not self.host_ok():
+                return
+            if self.path != "/answer" or sources.approvals is None:
+                return self.refuse(HTTPStatus.NOT_FOUND, "not found")
+            origin = self.headers.get("Origin")
+            if origin is not None and origin not in origins:
+                return self.refuse(HTTPStatus.FORBIDDEN, "wrong origin")
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return self.refuse(HTTPStatus.BAD_REQUEST, "bad length")
+            if not 0 < length <= MAX_FORM:
+                return self.refuse(HTTPStatus.BAD_REQUEST, "bad length")
+            form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
+            sent = form.get("token", [""])[0]
+            if not hmac.compare_digest(sent.encode(), token.encode()):
+                return self.refuse(HTTPStatus.FORBIDDEN, "bad token: reload the page")
+            decision = form.get("decision", [""])[0]
+            if decision not in ("approve", "deny"):
+                return self.refuse(HTTPStatus.BAD_REQUEST, "approve or deny")
+            try:
+                sources.approvals.answer(form.get("id", [""])[0], approve=decision == "approve")
+            except ValueError:
+                return self.refuse(HTTPStatus.BAD_REQUEST, "bad id")
+            except (LookupError, FileExistsError):
+                return self.refuse(HTTPStatus.CONFLICT, "already answered or timed out")
+            self.send_response(HTTPStatus.SEE_OTHER)
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            for name, value in HEADERS.items():
+                self.send_header(name, value)
+            self.end_headers()
 
         def log_message(self, format: str, *args) -> None:  # noqa: A002
             pass  # the firewall's stdout/stderr aren't the place for page requests
@@ -171,5 +230,6 @@ def serve(sources: Sources, port: int = 8765) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler)
     actual = server.server_address[1]
     hosts = {f"127.0.0.1:{actual}", f"localhost:{actual}"}
-    server.RequestHandlerClass = make_handler(sources, hosts)
+    # Made fresh each start, only ever put in our own page: proof a form came from it.
+    server.RequestHandlerClass = make_handler(sources, hosts, secrets.token_urlsafe(32))
     return server
