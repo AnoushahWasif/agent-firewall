@@ -104,6 +104,14 @@ Any MCP agent (Claude Desktop, an IDE agent, or the demo agent here) gets one se
 
 The firewall starts the servers named in [examples/firewall.toml](examples/firewall.toml) itself, so the agent never learns their commands.
 
+A remote tool server (Streamable HTTP) takes a `url` instead of a `command`. It must be https, or plain http to this machine only, and a token is read from an environment variable so it never sits in the file:
+
+```toml
+[servers.tickets]
+url = "https://tickets.example.com/mcp"
+token_env = "TICKETS_TOKEN"   # sent as "Authorization: Bearer ..."
+```
+
 ### Add the injection model (optional)
 
 Without it, the result scanner uses rules only. The model comes from [prompt-injection-guard](https://github.com/AnoushahWasif/prompt-injection-guard): build its portable export there, then point the config at it and pin its manifest:
