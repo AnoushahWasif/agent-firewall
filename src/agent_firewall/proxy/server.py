@@ -10,6 +10,7 @@ What it refuses, by construction:
   the agent's model or user.
 """
 
+import hashlib
 import json
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -54,6 +55,15 @@ class Upstream:
 
 # The MCP SDK's own defaults: a server may hold a response stream open for a long time.
 HTTP_TIMEOUT = httpx2.Timeout(30.0, read=300.0)
+
+
+def session_label(ctx: Any) -> str | None:
+    """A short hash of the HTTP session's id, never the id itself: the id lets whoever holds it
+    (and the token) act in that session. None over stdio, and for 2026-07-28 MCP clients over
+    HTTP: that protocol has no sessions, every request stands alone."""
+    headers = getattr(getattr(ctx, "request", None), "headers", None)
+    session_id = headers.get("mcp-session-id") if headers is not None else None
+    return hashlib.sha256(session_id.encode()).hexdigest()[:12] if session_id else None
 
 
 async def _open(upstream: Upstream, stack: AsyncExitStack) -> Client:
@@ -162,15 +172,15 @@ def build_firewall(
     With `approvals`, a call the checks mark `ask` waits for a person; without, it's refused."""
     gate = gate or ToolGate()
 
-    def seen(stage: str, name: str, decision: Decision | None) -> None:
+    def seen(stage: str, name: str, decision: Decision | None, session: str | None) -> None:
         if decision is None or decision.verdict is Verdict.ALLOW:
             if audit is not None and stage == "call":
-                audit.record(stage, name, decision or ALLOWED)
+                audit.record(stage, name, decision or ALLOWED, session)
             return
         if observe is not None:
             observe(stage, name, decision)
         if audit is not None:
-            audit.record(stage, name, decision)
+            audit.record(stage, name, decision, session)
 
     policy = policy or allow_every_server(upstreams)
     names = [u.name for u in upstreams]
@@ -204,13 +214,14 @@ def build_firewall(
                 tools=[t.model_copy(update={"name": public_name(s, t.name)}) for s, t in listing]
             )
         decisions = gate.review(listing)
+        session = session_label(ctx)
         shown_tools = []
         for server, tool in listing:
             name = public_name(server, tool.name)
             hidden = (
                 decisions[name] if not shown(decisions[name]) else not_allowed(policy.policy, name)
             )
-            seen("list", name, hidden)
+            seen("list", name, hidden, session)
             if hidden is None:
                 shown_tools.append(tool.model_copy(update={"name": name}))
         return types.ListToolsResult(tools=shown_tools)
@@ -226,6 +237,7 @@ def build_firewall(
                 return await clients[server].call_tool(tool, params.arguments or {})
             except Exception:
                 return _error(f"Tool server {server!r} failed to answer")
+        session = session_label(ctx)
         # Checked again at call time, against the live definitions: a tool that changed after
         # it was listed (a rug pull) is caught here, not at the next listing.
         try:
@@ -236,7 +248,7 @@ def build_firewall(
         if decision is None:
             return _error(f"Unknown tool {params.name!r}")
         if not shown(decision):
-            seen("call", params.name, decision)
+            seen("call", params.name, decision, session)
             return _error(f"Blocked by the firewall ({decision.rule}): {decision.reason}")
         live = next(t for srv, t in listing if srv == server and t.name == tool)
         arguments = params.arguments or {}
@@ -249,14 +261,14 @@ def build_firewall(
             )
             if d is not None
         )
-        seen("call", params.name, verdict)
+        seen("call", params.name, verdict, session)
         if verdict.verdict is Verdict.ASK:
             if approvals is None:
                 return _error(f"Needs a person's approval ({verdict.rule}): {verdict.reason}")
             answer = await approvals.ask(params.name, verdict.rule, verdict.reason, arguments)
             outcome = APPROVAL_OUTCOMES[answer]
             if audit is not None:  # a yes is logged too: that's what the log is for
-                audit.record("approval", params.name, outcome)
+                audit.record("approval", params.name, outcome, session)
             if outcome.verdict is not Verdict.ALLOW:
                 return _error(f"Not approved ({verdict.rule}): {outcome.reason}")
         if verdict.verdict is Verdict.BLOCK:
@@ -273,7 +285,7 @@ def build_firewall(
         findings = scan_result(text, model)
         rule = policy.policy.rule_for(params.name)
         outcome = decide(findings, rule.result_injection if rule else "label")
-        seen("result", params.name, outcome)
+        seen("result", params.name, outcome, session)
         if outcome is None:
             return result
         fenced = fence(text, params.name, findings)

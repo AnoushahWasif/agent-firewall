@@ -175,3 +175,11 @@ def test_answering_twice_is_a_conflict(running, sources):
     assert post(running, {"token": token, "id": ID, "decision": "deny"}) == 303
     assert post(running, {"token": token, "id": ID, "decision": "approve"}) == 409
     assert answer_file(sources) == "deny"
+
+
+def test_a_session_column_appears_only_when_lines_have_one(sources):
+    assert "<th>Session</th>" not in render(sources)
+    log = AuditLog(sources.audit_log)
+    log.record("call", "files__read_file", Decision(Verdict.ALLOW, "OK", "ok"), session='"><b>x')
+    page = render(sources)
+    assert "<th>Session</th>" in page and "<b>x" not in page and "&lt;b&gt;x" in page
