@@ -1,6 +1,7 @@
 """Run the firewall over stdio. Point an MCP agent at this command instead of at its tool servers.
 
 python -m agent_firewall --config firewall.toml
+python -m agent_firewall --config firewall.toml --http 8766        (agents connect by URL)
 python -m agent_firewall --config firewall.toml --dashboard [--port 8765]
 python -m agent_firewall --verify-audit audit.jsonl
 python -m agent_firewall --approvals approvals --pending | --approve ID | --deny ID
@@ -14,15 +15,15 @@ from pathlib import Path
 import anyio
 from mcp.server.stdio import stdio_server
 
-from agent_firewall import audit, config, dashboard
+from agent_firewall import audit, config, dashboard, serve_http
 from agent_firewall.approvals import Approvals
 from agent_firewall.checks.pins import PinFileError
 from agent_firewall.proxy.server import build_firewall
 
 
-async def serve(config_path: Path) -> None:
+def firewall(config_path: Path):
     setup = config.load(config_path)
-    server = build_firewall(
+    return build_firewall(
         setup.upstreams,
         setup.gate,
         setup.policy,
@@ -30,6 +31,10 @@ async def serve(config_path: Path) -> None:
         audit=setup.audit,
         approvals=setup.approvals,
     )
+
+
+async def serve(config_path: Path) -> None:
+    server = firewall(config_path)
     async with stdio_server() as (read, write):
         await server.run(read, write, server.create_initialization_options())
 
@@ -88,6 +93,34 @@ def run_dashboard(config_path: Path, port: int) -> int:
     return 0
 
 
+def run_http(config_path: Path, port: int) -> int:
+    try:
+        token, made_here = serve_http.token_from_env()
+    except ValueError as exc:
+        print(f"agent-firewall: {exc}", file=sys.stderr)
+        return 2
+    server = firewall(config_path)
+    try:
+        sock = serve_http.listen(port)
+    except OSError as exc:
+        print(f"agent-firewall: can't listen on 127.0.0.1:{port}: {exc}", file=sys.stderr)
+        return 2
+    url = f"http://127.0.0.1:{sock.getsockname()[1]}/mcp"
+    where = "made for this run only" if made_here else f"from {serve_http.TOKEN_ENV}"
+    print(f"agent-firewall on {url}  (Ctrl+C stops it)", file=sys.stderr)
+    if made_here:
+        print(f"bearer token ({where}): {token}", file=sys.stderr, flush=True)
+    else:
+        print(f"bearer token: {where}", file=sys.stderr, flush=True)
+    try:
+        serve_http.http_server(server, sock, token).run(sockets=[sock])
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sock.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m agent_firewall", description=__doc__)
     task = parser.add_mutually_exclusive_group(required=True)
@@ -99,7 +132,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--approvals", type=Path, metavar="FOLDER", help="the approvals folder")
     parser.add_argument("--dashboard", action="store_true", help="with --config: serve the page")
     parser.add_argument("--port", type=int, default=8765, help="the dashboard's port")
+    parser.add_argument(
+        "--http", type=int, metavar="PORT", help="with --config: serve agents over HTTP, not stdio"
+    )
     args = parser.parse_args(argv)
+    if args.http is not None and (args.config is None or args.dashboard):
+        parser.error("--http needs --config, and runs apart from --dashboard")
     if args.dashboard:
         if args.config is None:
             parser.error("--dashboard needs --config")
@@ -115,6 +153,8 @@ def main(argv: list[str] | None = None) -> int:
     except (config.ConfigError, PinFileError) as exc:
         print(f"agent-firewall: {exc}", file=sys.stderr)
         return 2
+    if args.http is not None:
+        return run_http(args.config, args.http)
     anyio.run(serve, args.config)
     return 0
 
