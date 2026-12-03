@@ -1,13 +1,16 @@
 """The firewall served over Streamable HTTP: an agent connects by URL with the token."""
 
+import json
 import threading
 import time
+from contextlib import contextmanager
 
 import httpx2
 import pytest
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
+from agent_firewall.audit import AuditLog, verify
 from agent_firewall.proxy.server import Upstream, build_firewall
 from agent_firewall.serve_http import (
     MAX_BODY,
@@ -34,11 +37,8 @@ INIT = {
 }
 
 
-@pytest.fixture(scope="module")
-def port(tmp_path_factory):
-    shared = tmp_path_factory.mktemp("shared")
-    (shared / "app.log").write_text("login ok\n")
-    firewall = build_firewall([Upstream("files", files.build_server(shared))])
+@contextmanager
+def running(firewall):
     sock = listen(0)
     server = http_server(firewall, sock, TOKEN)
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
@@ -47,9 +47,24 @@ def port(tmp_path_factory):
     while not server.started:
         assert time.monotonic() < deadline, "the firewall didn't start"
         time.sleep(0.05)
-    yield sock.getsockname()[1]
-    server.should_exit = True
-    thread.join(timeout=10)
+    try:
+        yield sock.getsockname()[1]
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+@pytest.fixture(scope="module")
+def shared(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("shared")
+    (folder / "app.log").write_text("login ok\n")
+    return folder
+
+
+@pytest.fixture(scope="module")
+def port(shared):
+    with running(build_firewall([Upstream("files", files.build_server(shared))])) as port:
+        yield port
 
 
 def headers(token=TOKEN, **extra):
@@ -139,3 +154,51 @@ def test_a_set_token_is_used_and_a_short_one_refused(monkeypatch):
     monkeypatch.setenv(TOKEN_ENV, "password")
     with pytest.raises(ValueError, match="at least 32"):
         token_from_env()
+
+
+async def agents_through(firewall, mode, count):
+    """`count` agents in turn, each its own connection; the session ids the server handed out."""
+    session_ids = set()
+
+    async def keep_session_id(response):
+        if "mcp-session-id" in response.headers:
+            session_ids.add(response.headers["mcp-session-id"])
+
+    with running(firewall) as port:
+        for _ in range(count):
+            async with (
+                httpx2.AsyncClient(
+                    headers={"Authorization": f"Bearer {TOKEN}"},
+                    event_hooks={"response": [keep_session_id]},
+                ) as http,
+                Client(
+                    streamable_http_client(f"http://127.0.0.1:{port}/mcp", http_client=http),
+                    mode=mode,
+                ) as c,
+            ):
+                await c.call_tool("files__read_file", {"path": "app.log"})
+    return session_ids
+
+
+def audited(shared, tmp_path):
+    log = AuditLog(tmp_path / "audit.jsonl")
+    return build_firewall([Upstream("files", files.build_server(shared))], audit=log)
+
+
+def logged_sessions(tmp_path):
+    text = (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+    assert verify(tmp_path / "audit.jsonl").ok
+    return text, [json.loads(line).get("session") for line in text.splitlines()]
+
+
+async def test_older_protocol_sessions_are_told_apart_without_their_ids(shared, tmp_path):
+    session_ids = await agents_through(audited(shared, tmp_path), "legacy", 2)
+    text, sessions = logged_sessions(tmp_path)
+    assert len(sessions) == 2 and len(set(sessions)) == 2 and None not in sessions
+    assert len(session_ids) == 2 and not any(sid in text for sid in session_ids)
+
+
+async def test_the_current_protocol_has_no_session_to_name(shared, tmp_path):
+    """2026-07-28 MCP is sessionless: each request stands alone, so there's nothing to label."""
+    assert await agents_through(audited(shared, tmp_path), "auto", 2) == set()
+    assert logged_sessions(tmp_path)[1] == [None, None]
