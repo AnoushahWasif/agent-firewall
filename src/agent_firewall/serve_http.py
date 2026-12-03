@@ -25,6 +25,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 TOKEN_ENV = "AGENT_FIREWALL_TOKEN"  # noqa: S105 - the variable's name, not a token
 MIN_TOKEN = 32
 MAX_SESSIONS = 4  # older-protocol clients only
+# Open connections, including idle keep-alive ones and long event streams; past it, 503.
+MAX_CONNECTIONS = 16
 MAX_BODY = 1024 * 1024  # a tool call's arguments, with room for a long email body
 
 
@@ -82,7 +84,9 @@ def listen(port: int) -> socket.socket:
     return sock
 
 
-def http_server(server: Server, sock: socket.socket, token: str) -> uvicorn.Server:
+def http_server(
+    server: Server, sock: socket.socket, token: str, limit: int = MAX_CONNECTIONS
+) -> uvicorn.Server:
     """Call .run(sockets=[sock]) on the result."""
     port = sock.getsockname()[1]
     config = uvicorn.Config(
@@ -90,6 +94,7 @@ def http_server(server: Server, sock: socket.socket, token: str) -> uvicorn.Serv
         log_level="warning",
         access_log=False,
         server_header=False,
+        limit_concurrency=limit,
         lifespan="on",
     )
     return uvicorn.Server(config)
