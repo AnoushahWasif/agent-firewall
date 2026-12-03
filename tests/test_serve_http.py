@@ -1,6 +1,7 @@
 """The firewall served over Streamable HTTP: an agent connects by URL with the token."""
 
 import json
+import socket
 import threading
 import time
 from contextlib import contextmanager
@@ -38,9 +39,9 @@ INIT = {
 
 
 @contextmanager
-def running(firewall):
+def running(firewall, **options):
     sock = listen(0)
-    server = http_server(firewall, sock, TOKEN)
+    server = http_server(firewall, sock, TOKEN, **options)
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
@@ -202,3 +203,19 @@ async def test_the_current_protocol_has_no_session_to_name(shared, tmp_path):
     """2026-07-28 MCP is sessionless: each request stands alone, so there's nothing to label."""
     assert await agents_through(audited(shared, tmp_path), "auto", 2) == set()
     assert logged_sessions(tmp_path)[1] == [None, None]
+
+
+def test_connections_past_the_cap_are_turned_away(shared):
+    """New-protocol clients have no sessions to count, so the cap is on open connections."""
+    with running(build_firewall([Upstream("files", files.build_server(shared))]), limit=3) as port:
+        url = f"http://127.0.0.1:{port}/mcp"
+        idle = [socket.create_connection(("127.0.0.1", port)) for _ in range(2)]
+        try:
+            time.sleep(0.2)  # let the server register them
+            assert httpx2.post(url, json=INIT, headers=headers(), timeout=10).status_code == 503
+            idle.pop().close()
+            time.sleep(0.2)
+            assert httpx2.post(url, json=INIT, headers=headers(), timeout=10).status_code == 200
+        finally:
+            for conn in idle:
+                conn.close()

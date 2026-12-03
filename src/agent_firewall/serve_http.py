@@ -7,9 +7,10 @@ AGENT_FIREWALL_TOKEN, or one made fresh at start and printed once. The Host head
 own address, so a web page can't reach it by pointing a hostname at 127.0.0.1, and any request
 a browser marks with an Origin is refused: agents don't send one.
 
-All sessions share one set of tool server connections (the SDK enters the firewall's lifespan
+All clients share one set of tool server connections (the SDK enters the firewall's lifespan
 once), so they also share pins, rate limits and the memory of earlier tool output. It's one
-agent's firewall, not a multi-user service, so the number of open sessions is kept small.
+agent's firewall, not a multi-user service, so it takes few connections at a time. The cap is on
+connections, not MCP sessions: the 2026-07-28 protocol has no sessions to count.
 """
 
 import hmac
@@ -23,7 +24,9 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 TOKEN_ENV = "AGENT_FIREWALL_TOKEN"  # noqa: S105 - the variable's name, not a token
 MIN_TOKEN = 32
-MAX_SESSIONS = 4
+MAX_SESSIONS = 4  # older-protocol clients only
+# Open connections, including idle keep-alive ones and long event streams; past it, 503.
+MAX_CONNECTIONS = 16
 MAX_BODY = 1024 * 1024  # a tool call's arguments, with room for a long email body
 
 
@@ -81,7 +84,9 @@ def listen(port: int) -> socket.socket:
     return sock
 
 
-def http_server(server: Server, sock: socket.socket, token: str) -> uvicorn.Server:
+def http_server(
+    server: Server, sock: socket.socket, token: str, limit: int = MAX_CONNECTIONS
+) -> uvicorn.Server:
     """Call .run(sockets=[sock]) on the result."""
     port = sock.getsockname()[1]
     config = uvicorn.Config(
@@ -89,6 +94,7 @@ def http_server(server: Server, sock: socket.socket, token: str) -> uvicorn.Serv
         log_level="warning",
         access_log=False,
         server_header=False,
+        limit_concurrency=limit,
         lifespan="on",
     )
     return uvicorn.Server(config)
