@@ -124,15 +124,19 @@ def render(sources: Sources, token: str = "") -> str:
         counts = Counter(r.get("verdict") for r in rows)
         summary = ", ".join(f"{e(v)} {n}" for v, n in sorted(counts.items(), key=str))
         parts.append(f"<p>{status}. Last {len(rows)}: {summary or 'none'}.</p>")
+        # Only HTTP clients on the older, session-based protocol have one (see audit.py).
+        sessions = any("session" in r for r in rows)
         parts.append(
-            "<table><tr><th>Stage</th><th>Tool</th><th>Verdict</th><th>Rule</th>"
-            "<th>Reason</th></tr>"
+            "<table><tr>"
+            + ("<th>Session</th>" if sessions else "")
+            + "<th>Stage</th><th>Tool</th><th>Verdict</th><th>Rule</th><th>Reason</th></tr>"
         )
         for r in rows:
             verdict = str(r.get("verdict", ""))
             css = verdict if verdict in ("ALLOW", "ASK", "BLOCK") else str(r.get("rule", ""))
+            session = f"<td><code>{e(r.get('session', ''))}</code></td>" if sessions else ""
             parts.append(
-                f"<tr><td>{e(r.get('stage', ''))}</td><td>{e(r.get('tool', ''))}</td>"
+                f"<tr>{session}<td>{e(r.get('stage', ''))}</td><td>{e(r.get('tool', ''))}</td>"
                 f"<td class='{e(css)}'>{e(verdict)}</td><td>{e(r.get('rule', ''))}</td>"
                 f"<td>{e(r.get('reason', ''))}</td></tr>"
             )
