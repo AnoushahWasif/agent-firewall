@@ -1,6 +1,7 @@
 """The whole chain as real processes: client -> firewall (stdio) -> tool server (stdio)."""
 
 import json
+import os
 import sys
 
 import pytest
@@ -117,3 +118,101 @@ def test_the_dashboard_starts_from_the_config_and_stops_cleanly(tmp_path, monkey
 def test_the_dashboard_needs_a_config(capsys):
     with pytest.raises(SystemExit):
         main(["--dashboard", "--verify-audit", "x"])
+
+
+def http_config(tmp_path):
+    (tmp_path / "policy.toml").write_text('[tools."files__*"]\n')
+    (tmp_path / "firewall.toml").write_text(
+        'policy = "policy.toml"\n[servers.files]\ncommand = "python"\n'
+    )
+    return str(tmp_path / "firewall.toml")
+
+
+def test_http_prints_where_and_a_fresh_token_then_stops_cleanly(tmp_path, monkeypatch, capsys):
+    import uvicorn
+
+    from agent_firewall import serve_http
+
+    monkeypatch.delenv(serve_http.TOKEN_ENV, raising=False)
+    ran = {}
+
+    def stop_at_once(self, sockets):
+        ran["port"] = sockets[0].getsockname()[1]
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(uvicorn.Server, "run", stop_at_once)
+    assert main(["--config", http_config(tmp_path), "--http", "0"]) == 0
+    err = capsys.readouterr().err
+    assert f"http://127.0.0.1:{ran['port']}/mcp" in err and "made for this run only" in err
+
+
+def test_http_with_a_set_token_never_prints_it(tmp_path, monkeypatch, capsys):
+    import uvicorn
+
+    from agent_firewall import serve_http
+
+    secret = "s" * 40
+    monkeypatch.setenv(serve_http.TOKEN_ENV, secret)
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self, sockets: None)
+    assert main(["--config", http_config(tmp_path), "--http", "0"]) == 0
+    err = capsys.readouterr().err
+    assert secret not in err and serve_http.TOKEN_ENV in err
+
+
+def test_http_refuses_a_short_token(tmp_path, monkeypatch, capsys):
+    from agent_firewall import serve_http
+
+    monkeypatch.setenv(serve_http.TOKEN_ENV, "short")
+    assert main(["--config", http_config(tmp_path), "--http", "0"]) == 2
+    assert "at least 32" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["--http", "8766", "--verify-audit", "x"], ["--config", "f", "--http", "1", "--dashboard"]],
+)
+def test_http_needs_a_config_and_no_dashboard(argv):
+    with pytest.raises(SystemExit):
+        main(argv)
+
+
+async def test_an_agent_reaches_the_http_firewall_as_a_real_process(tmp_path):
+    """client -> firewall (its own process, HTTP) -> tool server (stdio subprocess)."""
+    import re
+    import subprocess
+    import threading
+
+    import httpx2
+    from mcp.client.streamable_http import streamable_http_client
+
+    (tmp_path / "shared").mkdir()
+    (tmp_path / "shared" / "notes.txt").write_bytes(b"over http")
+    (tmp_path / "policy.toml").write_text('[tools."files__*"]\n')
+    (tmp_path / "firewall.toml").write_text(
+        'policy = "policy.toml"\n[servers.files]\ncommand = "python"\n'
+        'args = ["-m", "agent_firewall.tools", "files", "--root", "shared"]\n'
+    )
+    env = {k: v for k, v in os.environ.items() if k != "AGENT_FIREWALL_TOKEN"}
+    proc = subprocess.Popen(  # noqa: S603 - our own interpreter and module, fixed arguments
+        [sys.executable, "-m", "agent_firewall", "--config", str(tmp_path / "firewall.toml")]
+        + ["--http", "0"],
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    try:
+        url = re.search(r"http://\S+/mcp", proc.stderr.readline()).group(0)
+        token = proc.stderr.readline().rsplit(" ", 1)[1].strip()
+        threading.Thread(target=proc.stderr.read, daemon=True).start()  # keep the pipe drained
+        # The SDK's own timeouts: the event stream may sit idle longer than httpx's 5 s.
+        timeout = httpx2.Timeout(30, read=300)
+        async with (
+            httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=timeout) as h,
+            Client(streamable_http_client(url, http_client=h)) as c,
+        ):
+            result = await c.call_tool("files__read_file", {"path": "notes.txt"})
+        assert result.content[0].text == "over http"
+        assert httpx2.post(url, json={}, timeout=5).status_code == 401
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)

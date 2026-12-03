@@ -1,0 +1,141 @@
+"""The firewall served over Streamable HTTP: an agent connects by URL with the token."""
+
+import threading
+import time
+
+import httpx2
+import pytest
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+from agent_firewall.proxy.server import Upstream, build_firewall
+from agent_firewall.serve_http import (
+    MAX_BODY,
+    MIN_TOKEN,
+    TOKEN_ENV,
+    http_server,
+    listen,
+    token_from_env,
+)
+from agent_firewall.tools import files
+
+pytestmark = pytest.mark.anyio
+
+TOKEN = "a" * 43
+INIT = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "probe", "version": "0"},
+    },
+}
+
+
+@pytest.fixture(scope="module")
+def port(tmp_path_factory):
+    shared = tmp_path_factory.mktemp("shared")
+    (shared / "app.log").write_text("login ok\n")
+    firewall = build_firewall([Upstream("files", files.build_server(shared))])
+    sock = listen(0)
+    server = http_server(firewall, sock, TOKEN)
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        assert time.monotonic() < deadline, "the firewall didn't start"
+        time.sleep(0.05)
+    yield sock.getsockname()[1]
+    server.should_exit = True
+    thread.join(timeout=10)
+
+
+def headers(token=TOKEN, **extra):
+    base = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    if token is not None:
+        base["Authorization"] = f"Bearer {token}"
+    return base | extra
+
+
+async def test_an_agent_connects_by_url_and_goes_through_the_checks(port):
+    async with (
+        httpx2.AsyncClient(headers={"Authorization": f"Bearer {TOKEN}"}) as http,
+        Client(streamable_http_client(f"http://127.0.0.1:{port}/mcp", http_client=http)) as c,
+    ):
+        names = [t.name for t in (await c.list_tools()).tools]
+        result = await c.call_tool("files__read_file", {"path": "app.log"})
+        # A secret in the arguments: the firewall's leak check stops it, not the tool.
+        refused = await c.call_tool("files__read_file", {"path": "AKIA" + "Q" * 16})
+    assert "files__read_file" in names
+    assert not result.is_error and "login ok" in result.content[0].text
+    assert refused.is_error and "LK01" in refused.content[0].text
+
+
+@pytest.mark.parametrize(
+    ("case", "status"),
+    [
+        ("no token", 401),
+        ("wrong token", 401),
+        ("token without Bearer", 401),
+        ("other host", 421),
+        ("browser origin", 403),
+        ("too big", 413),
+    ],
+)
+def test_requests_it_should_not_answer(port, case, status):
+    url = f"http://127.0.0.1:{port}/mcp"
+    body, sent = INIT, headers()
+    if case == "no token":
+        sent = headers(token=None)
+    elif case == "wrong token":
+        sent = headers(token="b" * 43)
+    elif case == "token without Bearer":
+        sent = headers() | {"Authorization": TOKEN}
+    elif case == "other host":
+        sent = headers(Host=f"attacker.example:{port}")
+    elif case == "browser origin":
+        sent = headers(Origin="https://attacker.example")
+    else:
+        body = INIT | {"params": INIT["params"] | {"padding": "x" * (MAX_BODY + 1)}}
+    response = httpx2.post(url, json=body, headers=sent, timeout=10)
+    assert response.status_code == status
+    if status == 401:
+        assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_the_right_request_is_answered(port):
+    response = httpx2.post(f"http://127.0.0.1:{port}/mcp", json=INIT, headers=headers(), timeout=10)
+    assert response.status_code == 200
+
+
+def test_it_listens_on_loopback_only():
+    sock = listen(0)
+    try:
+        assert sock.getsockname()[0] == "127.0.0.1"
+    finally:
+        sock.close()
+
+
+def test_a_port_in_use_is_an_error():
+    sock = listen(0)
+    try:
+        with pytest.raises(OSError):
+            listen(sock.getsockname()[1])
+    finally:
+        sock.close()
+
+
+def test_without_a_set_token_a_fresh_one_is_made(monkeypatch):
+    monkeypatch.delenv(TOKEN_ENV, raising=False)
+    first, made = token_from_env()
+    assert made and len(first) >= MIN_TOKEN and first != token_from_env()[0]
+
+
+def test_a_set_token_is_used_and_a_short_one_refused(monkeypatch):
+    monkeypatch.setenv(TOKEN_ENV, TOKEN)
+    assert token_from_env() == (TOKEN, False)
+    monkeypatch.setenv(TOKEN_ENV, "password")
+    with pytest.raises(ValueError, match="at least 32"):
+        token_from_env()

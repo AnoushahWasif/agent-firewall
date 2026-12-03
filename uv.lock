@@ -9,7 +9,7 @@ resolution-markers = [
 ]
 
 [options]
-exclude-newer = "2026-11-24T23:47:44.8696232Z"
+exclude-newer = "2026-11-25T23:59:19.674513Z"
 exclude-newer-span = "P7D"
 
 [[package]]
@@ -42,6 +42,7 @@ dependencies = [
     { name = "numpy" },
     { name = "pydantic" },
     { name = "safetensors" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
@@ -71,6 +72,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.1" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "safetensors", specifier = ">=0.4" },
+    { name = "uvicorn", specifier = ">=0.31" },
 ]
 
 [package.metadata.requires-dev]
