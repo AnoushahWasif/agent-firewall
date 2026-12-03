@@ -23,6 +23,7 @@ Design and threat model: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Where att
 |---|---|
 | Tool servers (MCP, official Python SDK) | `files` (read-only, one folder), `web` (public pages only: SSRF checks, pinned address, size and time caps), `cves` (OSV.dev), `email` (drafts to an outbox, never sends) |
 | Approvals | Calls the policy marks `ask` wait for a person (`--pending`, `--approve ID`, `--deny ID`); no answer in time means no |
+| HTTP transport | Agents can reach the firewall by URL (`--http PORT`: loopback, bearer token, own Host only), and the firewall can reach remote tool servers by URL (https, token from an environment variable) |
 | Dashboard | `python -m agent_firewall --config firewall.toml --dashboard`: waiting approvals (with Approve / Deny) and the latest decisions on http://127.0.0.1:8765; loopback only, escaped, no scripts, answers need the page's own token |
 | Audit log | One hash-chained JSON line per decision, allowed calls included; never arguments or tool output. `python -m agent_firewall --verify-audit audit.jsonl` checks the chain |
 | Demo agent | Agent loop with a step limit, plus a scripted model for free, repeatable tests |
@@ -111,6 +112,18 @@ A remote tool server (Streamable HTTP) takes a `url` instead of a `command`. It 
 url = "https://tickets.example.com/mcp"
 token_env = "TICKETS_TOKEN"   # sent as "Authorization: Bearer ..."
 ```
+
+### Agents that connect by URL
+
+An agent that can't start the firewall as a subprocess can reach it over Streamable HTTP instead. It listens on 127.0.0.1 only and wants a bearer token on every request: set `AGENT_FIREWALL_TOKEN` (32 characters or more), or let it make one and print it once.
+
+```bash
+python -m agent_firewall --config examples/firewall.toml --http 8766
+# agent-firewall on http://127.0.0.1:8766/mcp  (Ctrl+C stops it)
+# bearer token (made for this run only): ...
+```
+
+Point the agent at `http://127.0.0.1:8766/mcp` with `Authorization: Bearer <token>`. If you build the HTTP client yourself, keep a long read timeout (the SDK uses 300 s): the event stream can sit idle for a while.
 
 ### Add the injection model (optional)
 
