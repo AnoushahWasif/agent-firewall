@@ -3,6 +3,10 @@
     {"time": ..., "stage": "call", "tool": "email__send_report", "verdict": "ASK",
      "rule": "POL05", "reason": "...", "prev": "<hash of the previous line>"}
 
+Served over HTTP, a line also has "session": a short hash of the MCP session it came from, so
+lines from agents connected at the same time can be told apart. Over stdio there's one agent
+and no such field.
+
 Every line carries the SHA-256 of the line before it (the first carries 64 zeros), so editing,
 deleting or reordering a line breaks the chain from that point, and `verify` says where. It
 shows tampering; it can't stop someone who can write the file from rewriting all of it. Keep
@@ -24,6 +28,7 @@ from agent_firewall.checks.verdict import Decision
 
 GENESIS = "0" * 64
 FIELDS = ("time", "stage", "tool", "verdict", "rule", "reason", "prev")
+WITH_SESSION = {*FIELDS, "session"}
 
 
 def line_hash(line: str) -> str:
@@ -43,7 +48,7 @@ class AuditLog:
             raise ValueError(f"{path} is already broken at line {result.broken_at}")
         self.head = result.head
 
-    def record(self, stage: str, tool: str, decision: Decision) -> None:
+    def record(self, stage: str, tool: str, decision: Decision, session: str | None = None) -> None:
         with self._lock:
             entry = {
                 "time": round(self.clock(), 3),
@@ -54,6 +59,8 @@ class AuditLog:
                 "reason": decision.reason,
                 "prev": self.head,
             }
+            if session is not None:
+                entry["session"] = session
             line = json.dumps(entry, sort_keys=True, ensure_ascii=False)
             with self.path.open("a", encoding="utf-8") as f:
                 f.write(line + "\n")
@@ -78,7 +85,7 @@ def verify(path: Path) -> Verification:
                 entry = json.loads(line)
             except json.JSONDecodeError:
                 return Verification(False, count, previous, number)
-            if not isinstance(entry, dict) or set(entry) != set(FIELDS):
+            if not isinstance(entry, dict) or set(entry) not in (set(FIELDS), WITH_SESSION):
                 return Verification(False, count, previous, number)
             if entry["prev"] != previous:
                 return Verification(False, count, previous, number)
