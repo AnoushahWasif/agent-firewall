@@ -3,9 +3,9 @@
     {"time": ..., "stage": "call", "tool": "email__send_report", "verdict": "ASK",
      "rule": "POL05", "reason": "...", "prev": "<hash of the previous line>"}
 
-Served over HTTP, a line also has "session": a short hash of the MCP session it came from, so
-lines from agents connected at the same time can be told apart. Over stdio there's one agent
-and no such field.
+Over HTTP, a client on the older, session-based MCP protocol gets "session" on its lines: a
+short hash of its session, so agents connected at the same time can be told apart. Over stdio
+there's one agent, and the 2026-07-28 protocol has no sessions, so their lines have no such field.
 
 Every line carries the SHA-256 of the line before it (the first carries 64 zeros), so editing,
 deleting or reordering a line breaks the chain from that point, and `verify` says where. It
