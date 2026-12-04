@@ -13,7 +13,7 @@ An AI agent with real tools, and the firewall that stops it being turned against
 
 On a held-out set of 24 attacks, a scripted agent that obeys every planted instruction leaked data in all 24 without the firewall and in none with it. All 11 normal tasks still completed. The limits of that number are [below](#results).
 
-**Its own models:** a small open LLM (Qwen2.5-0.5B / SmolLM2) was fine-tuned with LoRA to judge tool results. It didn't beat the rules, so it isn't wired in ([why](#the-guard-llm-tried-and-not-used-yet)). A tiny GPT trained from scratch shows how such a model works inside.
+**Its own models:** a small open LLM (SmolLM2-135M) was fine-tuned with LoRA to judge tool text. It didn't beat the rules, so it isn't wired in ([why](#the-guard-llm-tried-and-not-used-yet)). A tiny GPT trained from scratch shows how such a model works inside.
 
 **Status:** the 17-day plan is done except the run with a real local model (Ollama), which is still to come.
 
