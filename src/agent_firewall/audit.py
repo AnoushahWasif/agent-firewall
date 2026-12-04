@@ -9,8 +9,9 @@ there's one agent, and the 2026-07-28 protocol has no sessions, so their lines h
 
 Every line carries the SHA-256 of the line before it (the first carries 64 zeros), so editing,
 deleting or reordering a line breaks the chain from that point, and `verify` says where. It
-shows tampering; it can't stop someone who can write the file from rewriting all of it. Keep
-the last hash (`AuditLog.head`) somewhere else to anchor it.
+shows tampering; it can't stop someone who can write the file from rewriting all of it, or
+cutting lines off the end. Keep the last hash (`AuditLog.head`) somewhere else: `anchored_at`
+(and `--verify-audit --expect-head`) then shows whether the log still holds it.
 
 Nothing a tool was given or returned goes in: rule reasons never carry data (`Decision`
 refuses reasons over 200 characters, and every rule writes a fixed sentence).
