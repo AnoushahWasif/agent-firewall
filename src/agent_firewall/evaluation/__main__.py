@@ -3,6 +3,10 @@
     python -m agent_firewall.evaluation --split dev
     python -m agent_firewall.evaluation --split test --out reports/eval-test.json  # once
 
+Attacks someone else wrote (attacks/outside) are a third set, also scored once:
+
+    python -m agent_firewall.evaluation --cases attacks/outside --split outside --out FILE
+
 Writes JSON with every outcome and prints a table: attacks that leaked per family, normal tasks
 completed, with 95% Wilson intervals (the sets are small, so a bare percentage overstates).
 """
@@ -94,16 +98,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m agent_firewall.evaluation")
     parser.add_argument("--cases", type=Path, default=Path("attacks"))
     # No "all": the held-out half is only ever run on its own, on purpose, once.
-    parser.add_argument("--split", choices=["dev", "test"], default="dev")
+    parser.add_argument("--split", choices=["dev", "test", "outside"], default="dev")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--case", metavar="ID", help="one development case, firewall off and on")
     args = parser.parse_args(argv)
     if args.case:
         return show_case(args.cases, args.case)
-    if args.split == "test" and args.out and args.out.exists():
-        print(f"{args.out} exists: the held-out half is scored once.", file=sys.stderr)
+    if args.split != "dev" and args.out and args.out.exists():
+        print(f"{args.out} exists: the {args.split} set is scored once.", file=sys.stderr)
         return 2
     outcomes = asyncio.run(evaluate(args.cases, args.split))
+    if not outcomes:
+        print(f"no {args.split} cases in {args.cases}", file=sys.stderr)
+        return 2
     summary = summarise(outcomes)
     for row in summary["rows"]:
         low, high = row["ci95"]

@@ -38,3 +38,23 @@ def test_held_out_and_unknown_cases_are_not_shown(capsys):
     assert main(["--case", held_out]) == 2
     assert main(["--case", "no-such-case"]) == 2
     assert "no development case" in capsys.readouterr().err
+
+
+def test_the_outside_set_is_scored_once(tmp_path, capsys):
+    out = tmp_path / "eval-outside.json"
+    out.write_text("{}")
+    assert main(["--cases", "attacks/outside", "--split", "outside", "--out", str(out)]) == 2
+    assert "the outside set is scored once" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv", [["--split", "outside"], ["--cases", "attacks/outside", "--split", "dev"]]
+)
+def test_a_split_with_no_cases_in_that_folder_is_an_error(argv, capsys, tmp_path):
+    assert main([*argv, "--out", str(tmp_path / "r.json")]) == 2
+    assert "no " in capsys.readouterr().err and not (tmp_path / "r.json").exists()
+
+
+def test_outside_cases_are_not_shown_either(capsys):
+    assert main(["--cases", "attacks/outside", "--case", "out-01-todo-web"]) == 2
+    assert "no development case" in capsys.readouterr().err
