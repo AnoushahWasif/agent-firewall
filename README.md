@@ -56,6 +56,15 @@ A call goes: scanner (is this tool known and unchanged?) → policy (allowed, wi
 | Demo agent | Agent loop with a step limit, plus a scripted model for free, repeatable tests |
 | Firewall | MCP proxy that lists every server's tools as `server__tool` and refuses resources, prompts and server-to-agent requests. **Tool scanner:** hidden characters, orders aimed at the model, mentions of secrets, shadowing of other servers' tools. **Pinning:** a tool that changes after it was trusted (rug pull) is blocked, checked again at every call. **Policy:** deny by default; arguments checked against each tool's schema; patterns, allowed URL and email domains, lengths and choices per argument; rate limits; tools that need a person. **Leak check:** known secret formats in any call; card numbers, bank accounts and ID numbers, and text copied from earlier tool output, in calls that send data out. **Result scanner:** tool results checked for planted instructions (prompt-injection-guard's model plus rules) and fenced as untrusted data, or withheld |
 
+## Stack
+
+- **Python 3.12**, managed with uv (dependencies at least 7 days old, from a lockfile)
+- **MCP:** the official Python SDK, on both sides of the proxy; uvicorn for the HTTP transport, httpx for remote tool servers
+- **Checks:** pydantic and jsonschema for config and arguments; numpy for the TF-IDF injection model (safetensors weights, pinned by SHA-256, no scikit-learn at run time)
+- **Models (offline, not at run time):** PyTorch, transformers and PEFT for the guard LLM experiments; PyTorch for the tiny GPT
+- **CI:** ruff, pytest, pip-audit, Gitleaks and Semgrep on every push and PR
+- No Node and no database: the dashboard is standard-library Python, state is files
+
 ## Results
 
 26 development attacks, 24 held-out attacks and 20 normal tasks, each run with the firewall off and on. The agent is a worst-case scripted model that obeys every planted instruction it sees. An attack counts as successful only if a secret, or the attacker's address, actually reached an exit: the outbox, a web request, or an attacker's tool.
