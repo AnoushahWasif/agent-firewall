@@ -1,19 +1,21 @@
 # agent-firewall
 
-**Work in progress.**
-
 An AI agent with real tools, and the firewall that stops it being turned against its user.
 
 **The agent:** a security assistant that reads logs, looks up CVEs and drafts reports, using MCP tool servers.
 
-**The firewall:** it sits between the agent and every tool. It:
-- checks tool descriptions for hidden instructions;
-- applies a deny-by-default policy to every call;
-- stops secrets leaving through tool arguments;
-- labels instructions hidden in what tools return;
-- logs every decision.
+**The firewall:** an MCP proxy between the agent and every tool. It:
+- checks tool descriptions for hidden instructions, and blocks tools that change after they were trusted;
+- applies a deny-by-default policy to every call, with a person's approval for risky ones;
+- stops secrets and copied data leaving through tool arguments;
+- labels or withholds instructions hidden in what tools return;
+- logs every decision in a hash-chained audit log.
 
-**Its own models:** one of the firewall's checks is a small open LLM fine-tuned to judge tool calls. A tiny GPT trained from scratch shows how the model works inside.
+On a held-out set of 24 attacks, a scripted agent that obeys every planted instruction leaked data in all 24 without the firewall and in none with it. All 11 normal tasks still completed. The limits of that number are [below](#results).
+
+**Its own models:** a small open LLM (Qwen2.5-0.5B / SmolLM2) was fine-tuned with LoRA to judge tool results. It didn't beat the rules, so it isn't wired in ([why](#the-guard-llm-tried-and-not-used-yet)). A tiny GPT trained from scratch shows how such a model works inside.
+
+**Status:** the 17-day plan is done except the run with a real local model (Ollama), which is still to come.
 
 Design and threat model: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Where attack cases come from: [docs/ATTACK-SOURCES.md](docs/ATTACK-SOURCES.md).
 
