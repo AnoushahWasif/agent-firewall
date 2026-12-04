@@ -183,3 +183,21 @@ def test_a_session_column_appears_only_when_lines_have_one(sources):
     log.record("call", "files__read_file", Decision(Verdict.ALLOW, "OK", "ok"), session='"><b>x')
     page = render(sources)
     assert "<th>Session</th>" in page and "<b>x" not in page and "&lt;b&gt;x" in page
+
+
+def test_the_page_checks_the_log_against_the_saved_head(sources, tmp_path):
+    head_file = tmp_path / "audit.head"
+    head_file.write_text(AuditLog(sources.audit_log).head + "\n")
+    with_head = Sources(sources.audit_log, sources.approvals, head_file)
+    assert "holds the saved head" in render(with_head)
+    # Cut the last line: the chain is still intact, the saved head is gone.
+    first = sources.audit_log.read_text().splitlines()[0]
+    sources.audit_log.write_text(first + "\n")
+    page = render(with_head)
+    assert "chain intact, 1 lines" in page and "saved head missing" in page
+
+
+def test_a_missing_head_file_is_said_plainly(sources, tmp_path):
+    page = render(Sources(sources.audit_log, sources.approvals, tmp_path / "nowhere.head"))
+    assert "no saved head to check against" in page
+    assert "saved head" not in render(sources)

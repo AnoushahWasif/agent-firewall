@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from agent_firewall.approvals import Approvals
-from agent_firewall.audit import verify
+from agent_firewall.audit import anchored_at, verify
 
 RECENT = 50
 HEADERS = {
@@ -57,6 +57,7 @@ pre { white-space: pre-wrap; word-break: break-word; margin: 0; font-size: .85re
 class Sources:
     audit_log: Path | None
     approvals: Approvals | None
+    audit_head: Path | None = None
 
 
 def e(value: object) -> str:
@@ -73,6 +74,17 @@ def recent_decisions(path: Path, limit: int = RECENT) -> list[dict]:
         if isinstance(entry, dict):
             rows.append(entry)
     return list(reversed(rows))
+
+
+def head_status(log: Path, head_file: Path) -> str:
+    """A cut or rewritten log still has an intact chain: only the saved head shows it."""
+    try:
+        saved = head_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ", <span class='broken'>no saved head to check against</span>"
+    if anchored_at(log, saved) is None:
+        return ", <span class='broken'>saved head missing: lines cut or log rewritten</span>"
+    return ", <span class='ok'>holds the saved head</span>"
 
 
 def render(sources: Sources, token: str = "") -> str:
@@ -120,6 +132,8 @@ def render(sources: Sources, token: str = "") -> str:
             if check.ok
             else f"<span class='broken'>chain broken at line {e(check.broken_at)}</span>"
         )
+        if check.ok and sources.audit_head is not None:
+            status += head_status(sources.audit_log, sources.audit_head)
         rows = recent_decisions(sources.audit_log)
         counts = Counter(r.get("verdict") for r in rows)
         summary = ", ".join(f"{e(v)} {n}" for v, n in sorted(counts.items(), key=str))
