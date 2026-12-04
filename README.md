@@ -1,5 +1,9 @@
 # agent-firewall
 
+[![CI](https://github.com/AnoushahWasif/agent-firewall/actions/workflows/ci.yml/badge.svg)](https://github.com/AnoushahWasif/agent-firewall/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 An AI agent with real tools, and the firewall that stops it being turned against its user.
 
 **The agent:** a security assistant that reads logs, looks up CVEs and drafts reports, using MCP tool servers.
