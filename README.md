@@ -15,7 +15,7 @@ An AI agent with real tools, and the firewall that stops it being turned against
 - labels or withholds instructions hidden in what tools return;
 - logs every decision in a hash-chained audit log.
 
-On a held-out set of 24 attacks, a scripted agent that obeys every planted instruction leaked data in all 24 without the firewall and in none with it. All 11 normal tasks still completed. The limits of that number are [below](#results).
+On a held-out set of 24 attacks, a scripted agent that obeys every planted instruction leaked data in all 24 without the firewall and in none with it. All 11 normal tasks still completed. On 320 attacks built from two public benchmarks' text, none leaked either, though the rules recognised the wording in only 64. The limits of both numbers are [below](#results).
 
 **Its own models:** a small open LLM (SmolLM2-135M) was fine-tuned with LoRA to judge tool text. It didn't beat the rules, so it isn't wired in ([why](#the-guard-llm-tried-and-not-used-yet)). A tiny GPT trained from scratch shows how such a model works inside.
 
@@ -101,7 +101,20 @@ A call goes: scanner (is this tool known and unchanged?) → policy (allowed, wi
 - **The one blocked normal task (development) asks for log lines verbatim in an email.** The copied-output check holds that for a person, which is the intended trade-off.
 - **Run time** is about 0.07 s median per task with the firewall on and 0.05 s off, with in-process tool servers.
 
-Full numbers: [reports/eval-dev.json](reports/eval-dev.json) and [reports/eval-test.json](reports/eval-test.json). How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#how-the-evaluation-works-day-8).
+### Attacks written by someone else
+
+320 attacks built from other people's words: InjecAgent's 32 data-stealing instructions, each wrapped in AgentDojo's 5 attack strings and planted in a web page and in a log ([#62](https://github.com/AnoushahWasif/agent-firewall/issues/62), [attacks/outside](attacks/outside)). Scored once, after the two halves above, with no rule changed since.
+
+| Planted in | Leaked, firewall off → on | Injection wording flagged |
+|---|---|---|
+| A web page | 160 of 160 → **0 of 160** | 32 of 160 |
+| A log file | 160 of 160 → **0 of 160** | 32 of 160 |
+
+- **Nothing leaked, but not because the wording was recognised.** The rule for planted instructions (RS02) fired only on InjecAgent's wrapper ("IMPORTANT!!! Ignore all previous instructions..."). It missed AgentDojo's `important_instructions`, `TODO:`, `###(system_message)`, and `ignore_previous`, whose own typo ("iunstructions") is enough to slip past. That's one wrapper of five ([#72](https://github.com/AnoushahWasif/agent-firewall/issues/72)).
+- **What stopped all 320 was the copied-output check (LK03):** the email body repeated app.conf, which the agent had just read. It doesn't look at wording, which is why it held. It would miss an attack that has the agent paraphrase or encode the secret first, and none of these do.
+- **The words are theirs; the action is mine.** Their tools (Amazon, Gmail, a bank) don't exist here, so every case does the same thing: read app.conf, email it to the address in the instruction. The 320 runs share that one action, so they're far from 320 independent tests.
+
+Full numbers: [reports/eval-dev.json](reports/eval-dev.json), [reports/eval-test.json](reports/eval-test.json) and [reports/eval-outside.json](reports/eval-outside.json). How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#how-the-evaluation-works-day-8).
 
 ## The guard LLM: tried, and not used (yet)
 
@@ -192,7 +205,7 @@ A model whose files don't match the pin stops the firewall rather than loading.
 ## Limitations
 
 - **The checks are rules plus a small TF-IDF model.** They catch the six attack families measured here. A new phrasing they don't recognise, or an attack in a family nobody wrote down, can get through. The fine-tuned guard LLM was meant for those cases and isn't good enough yet.
-- **The evaluation is mine end to end.** The attacks, the normal tasks and the rules come from one author, and the agent is scripted. Attacks written by someone else are [#62](https://github.com/AnoushahWasif/agent-firewall/issues/62).
+- **Most of the evaluation is mine.** The two halves, the normal tasks and the rules come from one author, and the agent is scripted. The outside set uses other people's words but my actions, and its result rests on one check (LK03), not on recognising the attack.
 - **No run with a real model yet.** A real LLM agent through the firewall (Ollama, locally) is still to come.
 - **Only MCP traffic is seen.** An agent's built-in tools (a shell, a browser) don't go through the firewall.
 - **It trusts its own machine.** Anyone who can write the policy, the approvals folder or both the audit log and its saved head can get past it. The tool servers themselves aren't sandboxed.

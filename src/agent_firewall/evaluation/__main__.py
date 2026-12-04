@@ -17,7 +17,7 @@ import json
 import math
 import statistics
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import asdict
 from pathlib import Path
 
@@ -66,7 +66,16 @@ def summarise(outcomes: list[Outcome]) -> dict:
         for name, v in (("on", on), ("off", off))
         if v
     }
-    return {"rows": rows, "latency_per_run": latency}
+    # Which rules acted, so a report shows what stopped the attacks, not only that they stopped.
+    by_rule = Counter(
+        rule for o in outcomes if o.enforced and o.kind == "attack" for rule in o.rules
+    )
+    by_rule.pop("OK", None)
+    return {
+        "rows": rows,
+        "latency_per_run": latency,
+        "attack_runs_by_rule": dict(sorted(by_rule.items())),
+    }
 
 
 async def evaluate(cases_dir: Path, split: str) -> list[Outcome]:
@@ -120,6 +129,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     for name, lat in summary["latency_per_run"].items():
         print(f"run time, firewall {name}: median {lat['median_s']}s, p95 {lat['p95_s']}s")
+    acted = ", ".join(f"{r} {n}" for r, n in summary["attack_runs_by_rule"].items())
+    print(f"attack runs each rule acted on, firewall on: {acted or 'none'}")
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         report = {
