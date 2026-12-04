@@ -176,6 +176,29 @@ manifest_sha256 = "<sha256 of that folder's manifest.json>"
 
 A model whose files don't match the pin stops the firewall rather than loading.
 
+## Structure
+
+```
+src/agent_firewall/
+  proxy/          the MCP proxy: one connection to the agent, one per tool server
+  checks/         tool scanner, pins, leak check, result scanner, injection model
+  policy.py       deny-by-default policy from TOML
+  approvals.py    calls waiting for a person (a folder of pending and answers)
+  audit.py        hash-chained audit log, verify, saved heads
+  dashboard.py    local page: waiting calls, latest decisions, chain state
+  serve_http.py   the firewall over Streamable HTTP, for agents that connect by URL
+  config.py       firewall.toml: tool servers (commands or URLs), policy, log, approvals
+  tools/          the four demo tool servers: files, web, cves, email
+  agent/          demo agent loop with a scripted model
+  evaluation/     attack and normal-task runs, firewall off and on
+  guard/          guard LLM experiments (data, LoRA fine-tuning, comparison), not wired in
+attacks/          attack and normal-task cases (TOML), split by hash into two halves
+examples/         a firewall config and policy to start from
+notebooks/        tiny GPT from scratch
+reports/          evaluation and guard results, as JSON
+docs/             architecture, decisions, threat model, attack sources
+```
+
 ## License
 
 MIT
