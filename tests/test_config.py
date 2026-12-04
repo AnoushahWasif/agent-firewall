@@ -2,6 +2,7 @@ import sys
 
 import pytest
 
+from agent_firewall.checks.verdict import Decision, Verdict
 from agent_firewall.config import ConfigError, load
 
 
@@ -128,3 +129,30 @@ def test_approvals_are_set_up_from_the_config(tmp_path):
 def test_approval_timeouts_must_be_sensible(tmp_path, timeout):
     with pytest.raises(ConfigError):
         load(write(tmp_path, f'[approvals]\nfolder = "a"\ntimeout_seconds = {timeout}\n' + SERVER))
+
+
+def test_the_audit_head_is_kept_in_its_own_file(tmp_path):
+    setup = load(write(tmp_path, 'audit_log = "audit.jsonl"\naudit_head = "safe/head"\n' + SERVER))
+    assert setup.audit.head_file == tmp_path / "safe" / "head"
+    assert (tmp_path / "safe" / "head").read_text().strip() == setup.audit.head
+
+
+@pytest.mark.parametrize(
+    ("lines", "why"),
+    [
+        ('audit_head = "head"\n', "needs audit_log"),
+        ('audit_log = "a.jsonl"\naudit_head = "a.jsonl"\n', "different file"),
+    ],
+)
+def test_an_audit_head_needs_its_own_log(tmp_path, lines, why):
+    with pytest.raises(ConfigError, match=why):
+        load(write(tmp_path, lines + SERVER))
+
+
+def test_a_log_that_lost_its_saved_head_stops_the_firewall(tmp_path):
+    text = 'audit_log = "audit.jsonl"\naudit_head = "audit.head"\n' + SERVER
+    setup = load(write(tmp_path, text))
+    setup.audit.record("call", "files__read_file", Decision(Verdict.ALLOW, "OK", "ok"))
+    (tmp_path / "audit.jsonl").write_text("")
+    with pytest.raises(ConfigError, match="doesn't hold the head"):
+        load(write(tmp_path, text))
