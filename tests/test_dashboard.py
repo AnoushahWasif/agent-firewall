@@ -218,3 +218,23 @@ def test_a_refused_form_gets_its_answer_not_a_reset(running, sources):
     for _ in range(30):
         assert post(running, fields, origin="https://attacker.example") == 403
     assert answer_file(sources) is None
+
+
+def test_a_client_that_sends_less_than_it_promised_is_dropped(sources):
+    import socket
+
+    server = serve(sources, port=0)
+    server.RequestHandlerClass.timeout = 0.5
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+            s.sendall(
+                f"POST /answer HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                "Content-Length: 100\r\n\r\ntoken=x".encode()
+            )
+            assert s.recv(1024) == b""  # closed, with no answer, once the read timed out
+        assert answer_file(sources) is None
+    finally:
+        server.shutdown()
+        server.server_close()

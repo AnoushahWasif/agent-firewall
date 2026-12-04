@@ -166,6 +166,7 @@ def make_handler(sources: Sources, allowed_hosts: set[str], token: str):
     origins = {f"http://{host}" for host in allowed_hosts}
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 10  # seconds per socket read: a client can't hold a thread by sending slowly
         server_version = "agent-firewall"
         sys_version = ""
 
@@ -211,7 +212,12 @@ def make_handler(sources: Sources, allowed_hosts: set[str], token: str):
             if not 0 < length <= MAX_FORM:
                 self.refuse(HTTPStatus.BAD_REQUEST, "bad length")
                 return None
-            return parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
+            try:
+                body = self.rfile.read(length)
+            except TimeoutError:
+                self.close_connection = True  # sent less than it promised
+                return None
+            return parse_qs(body.decode("utf-8", "replace"))
 
         def do_POST(self) -> None:  # noqa: N802 - the name http.server calls
             """An answer from the page. Any web site can make a browser post a form to
