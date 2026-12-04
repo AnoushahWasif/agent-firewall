@@ -166,6 +166,7 @@ def make_handler(sources: Sources, allowed_hosts: set[str], token: str):
     origins = {f"http://{host}" for host in allowed_hosts}
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 10  # seconds per socket read: a client can't hold a thread by sending slowly
         server_version = "agent-firewall"
         sys_version = ""
 
@@ -200,24 +201,36 @@ def make_handler(sources: Sources, allowed_hosts: set[str], token: str):
         def refuse(self, status: HTTPStatus, why: str) -> None:
             self.send(status, why, "text/plain; charset=utf-8")
 
+        def read_form(self) -> dict[str, list[str]] | None:
+            """The form, read before anything is refused: closing with a body unread makes
+            Windows reset the connection, and the browser then shows an error, not the reason
+            (#69). Only a body over the cap is left unread, since it may be any size."""
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = -1
+            if not 0 < length <= MAX_FORM:
+                self.refuse(HTTPStatus.BAD_REQUEST, "bad length")
+                return None
+            try:
+                body = self.rfile.read(length)
+            except TimeoutError:
+                self.close_connection = True  # sent less than it promised
+                return None
+            return parse_qs(body.decode("utf-8", "replace"))
+
         def do_POST(self) -> None:  # noqa: N802 - the name http.server calls
             """An answer from the page. Any web site can make a browser post a form to
             127.0.0.1, so it must carry the token only our own page knows, and come from our
             own origin when the browser says where it comes from."""
-            if not self.host_ok():
+            form = self.read_form()
+            if form is None or not self.host_ok():
                 return
             if self.path != "/answer" or sources.approvals is None:
                 return self.refuse(HTTPStatus.NOT_FOUND, "not found")
             origin = self.headers.get("Origin")
             if origin is not None and origin not in origins:
                 return self.refuse(HTTPStatus.FORBIDDEN, "wrong origin")
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                return self.refuse(HTTPStatus.BAD_REQUEST, "bad length")
-            if not 0 < length <= MAX_FORM:
-                return self.refuse(HTTPStatus.BAD_REQUEST, "bad length")
-            form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
             sent = form.get("token", [""])[0]
             if not hmac.compare_digest(sent.encode(), token.encode()):
                 return self.refuse(HTTPStatus.FORBIDDEN, "bad token: reload the page")
