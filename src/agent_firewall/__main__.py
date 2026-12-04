@@ -3,12 +3,13 @@
 python -m agent_firewall --config firewall.toml
 python -m agent_firewall --config firewall.toml --http 8766        (agents connect by URL)
 python -m agent_firewall --config firewall.toml --dashboard [--port 8765]
-python -m agent_firewall --verify-audit audit.jsonl
+python -m agent_firewall --verify-audit audit.jsonl [--expect-head HASH]
 python -m agent_firewall --approvals approvals --pending | --approve ID | --deny ID
 """
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -39,17 +40,26 @@ async def serve(config_path: Path) -> None:
         await server.run(read, write, server.create_initialization_options())
 
 
-def verify_audit(path: Path) -> int:
+def verify_audit(path: Path, expect_head: str | None = None) -> int:
     try:
         result = audit.verify(path)
+        anchor = audit.anchored_at(path, expect_head) if expect_head and result.ok else None
     except OSError as exc:
         print(f"agent-firewall: {exc}", file=sys.stderr)
         return 2
-    if result.ok:
-        print(f"{path}: {result.lines} lines, chain intact, head {result.head}")
+    if not result.ok:
+        good = f"{result.lines} good lines before it"
+        print(f"{path}: chain broken at line {result.broken_at} ({good})")
+        return 1
+    print(f"{path}: {result.lines} lines, chain intact, head {result.head}")
+    if expect_head is None:
         return 0
-    print(f"{path}: chain broken at line {result.broken_at} ({result.lines} good lines before it)")
-    return 1
+    if anchor is None:
+        # The chain checks out, but the line the saved head named is gone: cut back or rewritten.
+        print(f"{path}: expected head not found: lines were cut, or the log was rewritten")
+        return 1
+    print(f"{path}: expected head is line {anchor}, {result.lines - anchor} lines written since")
+    return 0
 
 
 def answer_calls(approvals: Approvals, pending: bool, approve: str, deny: str) -> int:
@@ -126,6 +136,9 @@ def main(argv: list[str] | None = None) -> int:
     task = parser.add_mutually_exclusive_group(required=True)
     task.add_argument("--config", type=Path, help="firewall TOML file")
     task.add_argument("--verify-audit", type=Path, metavar="FILE", help="check an audit log")
+    parser.add_argument(
+        "--expect-head", metavar="HASH", help="with --verify-audit: a head saved earlier"
+    )
     task.add_argument("--pending", action="store_true", help="list calls waiting for a person")
     task.add_argument("--approve", metavar="ID", help="let a waiting call go ahead")
     task.add_argument("--deny", metavar="ID", help="refuse a waiting call")
@@ -142,8 +155,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.config is None:
             parser.error("--dashboard needs --config")
         return run_dashboard(args.config, args.port)
+    if args.expect_head is not None:
+        if args.verify_audit is None:
+            parser.error("--expect-head goes with --verify-audit")
+        if not re.fullmatch(r"[0-9a-f]{64}", args.expect_head):
+            parser.error("--expect-head is a SHA-256: 64 lower-case hex characters")
     if args.verify_audit:
-        return verify_audit(args.verify_audit)
+        return verify_audit(args.verify_audit, args.expect_head)
     if args.pending or args.approve or args.deny:
         if args.approvals is None:
             parser.error("--pending, --approve and --deny need --approvals FOLDER")
