@@ -32,7 +32,7 @@ flowchart LR
         S[Tool scanner<br/>+ pins] --> P[Policy<br/>deny by default]
         P --> L[Leak check]
         L -->|ask| AP[Person approves<br/>CLI or dashboard]
-        R[Result scanner<br/>rules + TF-IDF model]
+        R[Result scanner<br/>rules + optional<br/>TF-IDF model]
         LOG[(Hash-chained<br/>audit log)]
     end
     L -->|allowed calls| T[Tool servers<br/>files, web, cves, email<br/>local or by URL]
