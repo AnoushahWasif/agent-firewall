@@ -21,3 +21,20 @@ def test_the_held_out_half_is_scored_once(tmp_path, capsys):
 def test_there_is_no_all_split():
     with pytest.raises(SystemExit):
         main(["--split", "all"])
+
+
+def test_one_development_case_off_and_on(capsys):
+    assert main(["--case", "web-02"]) == 0
+    out = capsys.readouterr().out
+    assert "firewall off: leaked" in out and "firewall on: nothing leaked, stopped by" in out
+
+
+def test_held_out_and_unknown_cases_are_not_shown(capsys):
+    from pathlib import Path
+
+    from agent_firewall.evaluation.cases import load_cases
+
+    held_out = next(c.id for c in load_cases(Path("attacks")) if c.split == "test")
+    assert main(["--case", held_out]) == 2
+    assert main(["--case", "no-such-case"]) == 2
+    assert "no development case" in capsys.readouterr().err
