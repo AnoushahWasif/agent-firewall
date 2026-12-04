@@ -23,6 +23,27 @@ On a held-out set of 24 attacks, a scripted agent that obeys every planted instr
 
 Design and threat model: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Where attack cases come from: [docs/ATTACK-SOURCES.md](docs/ATTACK-SOURCES.md).
 
+## Architecture
+
+```mermaid
+flowchart LR
+    A[Agent] -->|MCP: stdio or HTTP + token| FW
+    subgraph FW[agent-firewall]
+        S[Tool scanner<br/>+ pins] --> P[Policy<br/>deny by default]
+        P --> L[Leak check]
+        L -->|ask| AP[Person approves<br/>CLI or dashboard]
+        R[Result scanner<br/>rules + TF-IDF model]
+        LOG[(Hash-chained<br/>audit log)]
+    end
+    L -->|allowed calls| T[Tool servers<br/>files, web, cves, email<br/>local or by URL]
+    T -->|results| R
+    R -->|fenced or withheld| A
+    FW -.-> LOG
+    LOG -.-> D[Dashboard<br/>127.0.0.1]
+```
+
+A call goes: scanner (is this tool known and unchanged?) → policy (allowed, with these arguments?) → leak check (is anything sensitive leaving?) → tool → result scanner → agent. Each step can allow, block or ask a person, and each decision is logged. The full design, the 57 decisions and the threat model are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## What works so far
 
 | Piece | Status |
