@@ -83,7 +83,7 @@ Everything below is on the same 22 validation examples (from whole development c
 uv sync
 uv run pytest
 
-# The evaluation (development half)
+# The evaluation (development half; the held-out half refuses to overwrite its report)
 uv run python -m agent_firewall.evaluation --split dev
 
 # Run a tool server over stdio, the way an MCP client starts it
