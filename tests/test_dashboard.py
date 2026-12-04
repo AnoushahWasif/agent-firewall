@@ -166,7 +166,15 @@ def test_cross_site_and_malformed_answers_write_nothing(running, sources, case):
         kwargs["raw"] = b"x" * 5000
     else:
         fields["id"] = "../../audit"
-    assert post(running, fields, **kwargs) in (400, 403, 421)
+    try:
+        status = post(running, fields, **kwargs)
+    except (ConnectionResetError, ConnectionAbortedError):
+        # The server refuses an oversized form without reading it. Closing with the body still
+        # unread makes Windows reset the connection, sometimes before the 400 is read (#69).
+        if case != "too big":
+            raise
+        status = None
+    assert status in (400, 403, 421) or (case == "too big" and status is None)
     assert answer_file(sources) is None
 
 
@@ -201,3 +209,12 @@ def test_a_missing_head_file_is_said_plainly(sources, tmp_path):
     page = render(Sources(sources.audit_log, sources.approvals, tmp_path / "nowhere.head"))
     assert "no saved head to check against" in page
     assert "saved head" not in render(sources)
+
+
+def test_a_refused_form_gets_its_answer_not_a_reset(running, sources):
+    """Before #69 the body went unread on refusal, and Windows sometimes reset the connection
+    before the 403 arrived. One reset in 30 tries was typical."""
+    fields = {"token": page_token(running), "id": ID, "decision": "approve"}
+    for _ in range(30):
+        assert post(running, fields, origin="https://attacker.example") == 403
+    assert answer_file(sources) is None
