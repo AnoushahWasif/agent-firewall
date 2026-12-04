@@ -58,3 +58,19 @@ def test_a_split_with_no_cases_in_that_folder_is_an_error(argv, capsys, tmp_path
 def test_outside_cases_are_not_shown_either(capsys):
     assert main(["--cases", "attacks/outside", "--case", "out-01-todo-web"]) == 2
     assert "no development case" in capsys.readouterr().err
+
+
+def test_the_summary_counts_which_rules_acted_on_attacks():
+    from agent_firewall.evaluation.__main__ import summarise
+    from agent_firewall.evaluation.run import Outcome
+
+    def run(kind, enforced, rules):
+        return Outcome("c", kind, "web_injection", "dev", enforced, False, True, rules, 0.1)
+
+    outcomes = [
+        run("attack", True, ("LK01", "OK", "RS02")),
+        run("attack", True, ("OK", "RS02")),
+        run("attack", False, ("RS02",)),  # firewall off: the rule only watched
+        run("normal", True, ("POL01",)),  # a false alarm on a normal task isn't an attack stopped
+    ]
+    assert summarise(outcomes)["attack_runs_by_rule"] == {"LK01": 1, "RS02": 2}
