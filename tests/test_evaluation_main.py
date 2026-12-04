@@ -53,3 +53,8 @@ def test_the_outside_set_is_scored_once(tmp_path, capsys):
 def test_a_split_with_no_cases_in_that_folder_is_an_error(argv, capsys, tmp_path):
     assert main([*argv, "--out", str(tmp_path / "r.json")]) == 2
     assert "no " in capsys.readouterr().err and not (tmp_path / "r.json").exists()
+
+
+def test_outside_cases_are_not_shown_either(capsys):
+    assert main(["--cases", "attacks/outside", "--case", "out-01-todo-web"]) == 2
+    assert "no development case" in capsys.readouterr().err
