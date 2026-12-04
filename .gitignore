@@ -17,6 +17,7 @@ data/
 runs/
 outbox/
 audit*.jsonl
+audit*.head
 
 # Local env
 .env

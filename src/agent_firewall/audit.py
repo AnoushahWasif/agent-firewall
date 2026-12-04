@@ -19,6 +19,7 @@ refuses reasons over 200 characters, and every rule writes a fixed sentence).
 
 import hashlib
 import json
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -37,9 +38,17 @@ def line_hash(line: str) -> str:
 
 
 class AuditLog:
-    def __init__(self, path: Path, clock: Callable[[], float] = time.time):
+    def __init__(
+        self,
+        path: Path,
+        clock: Callable[[], float] = time.time,
+        head_file: Path | None = None,
+    ):
+        """`head_file`, if given, always holds the current head (rewritten after every line):
+        keep it where whoever can write the log can't, and pass it to `--expect-head`."""
         self.path = path
         self.clock = clock
+        self.head_file = head_file
         self._lock = threading.Lock()
         path.parent.mkdir(parents=True, exist_ok=True)
         # Continue an existing chain, after checking it: appending to a broken log would make
@@ -47,7 +56,27 @@ class AuditLog:
         result = verify(path) if path.exists() else Verification(True, 0, GENESIS, None)
         if not result.ok:
             raise ValueError(f"{path} is already broken at line {result.broken_at}")
+        # And it must still hold the head saved last time. Otherwise lines were cut, or the log
+        # rewritten, and saving the new head would wipe out the evidence.
+        if head_file is not None and head_file.exists():
+            saved = head_file.read_text(encoding="utf-8").strip()
+            found = anchored_at(path, saved) if path.exists() else (0 if saved == GENESIS else None)
+            if found is None:
+                raise ValueError(
+                    f"{path} doesn't hold the head saved in {head_file}: "
+                    "lines were cut or the log was rewritten"
+                )
         self.head = result.head
+        self._save_head()
+
+    def _save_head(self) -> None:
+        if self.head_file is None:
+            return
+        # Written in full beside it, then renamed over it: a crash never leaves half a hash.
+        self.head_file.parent.mkdir(parents=True, exist_ok=True)
+        draft = self.head_file.with_name(self.head_file.name + ".tmp")
+        draft.write_text(self.head + "\n", encoding="utf-8")
+        os.replace(draft, self.head_file)
 
     def record(self, stage: str, tool: str, decision: Decision, session: str | None = None) -> None:
         with self._lock:
@@ -67,6 +96,7 @@ class AuditLog:
                 f.write(line + "\n")
                 f.flush()
             self.head = line_hash(line)
+            self._save_head()
 
 
 @dataclass(frozen=True)

@@ -109,6 +109,9 @@ class FirewallConfig(BaseModel):
     policy: str = Field(min_length=1, max_length=500)
     pins: str | None = Field(default=None, min_length=1, max_length=500)
     audit_log: str | None = Field(default=None, min_length=1, max_length=500)
+    # The log's current head, kept apart from it (see audit.py). Put it where the log's
+    # writers can't reach, or copy it off the machine.
+    audit_head: str | None = Field(default=None, min_length=1, max_length=500)
     approvals: ApprovalsConfig | None = None
     injection_model: ModelConfig | None = None
     servers: dict[str, ServerConfig] = Field(min_length=1, max_length=MAX_SERVERS)
@@ -119,6 +122,14 @@ class FirewallConfig(BaseModel):
         for name in servers:
             check_server_name(name)
         return servers
+
+    @model_validator(mode="after")
+    def head_needs_a_log(self):
+        if self.audit_head is not None and self.audit_log is None:
+            raise ValueError("audit_head needs audit_log")
+        if self.audit_head is not None and self.audit_head == self.audit_log:
+            raise ValueError("audit_head must be a different file from audit_log")
+        return self
 
 
 @dataclass(frozen=True)
@@ -185,7 +196,8 @@ def load(path: Path) -> Setup:
     audit = None
     if config.audit_log is not None:
         try:
-            audit = AuditLog(folder / config.audit_log)
+            head = folder / config.audit_head if config.audit_head else None
+            audit = AuditLog(folder / config.audit_log, head_file=head)
         except (OSError, ValueError) as exc:
             raise ConfigError(f"audit log: {exc}") from exc
     approvals = None
