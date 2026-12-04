@@ -162,3 +162,30 @@ def test_an_empty_log_is_anchored_by_the_genesis_head(tmp_path):
     path = tmp_path / "audit.jsonl"
     path.write_text("", encoding="utf-8")
     assert anchored_at(path, GENESIS) == 0
+
+
+def test_the_head_file_follows_every_line(tmp_path):
+    head_file = tmp_path / "elsewhere" / "audit.head"
+    log = AuditLog(tmp_path / "audit.jsonl", head_file=head_file)
+    assert head_file.read_text() == GENESIS + "\n"
+    for _ in range(3):
+        log.record("call", "files__read_file", decision())
+        assert head_file.read_text() == log.head + "\n"
+    assert not list(head_file.parent.glob("*.tmp"))
+
+
+def test_the_head_file_anchors_a_cut_log(tmp_path):
+    path, head_file = tmp_path / "audit.jsonl", tmp_path / "audit.head"
+    log = AuditLog(path, head_file=head_file)
+    for _ in range(3):
+        log.record("call", "files__read_file", decision())
+    path.write_text("\n".join(lines(path)[:2]) + "\n", encoding="utf-8")
+    assert verify(path).ok and anchored_at(path, head_file.read_text().strip()) is None
+
+
+def test_reopening_a_log_rewrites_the_head_file_from_the_log(tmp_path):
+    path, head_file = tmp_path / "audit.jsonl", tmp_path / "audit.head"
+    first = write(path, count=2)
+    head_file.write_text("stale\n")
+    assert AuditLog(path, head_file=head_file).head == first.head
+    assert head_file.read_text() == first.head + "\n"
