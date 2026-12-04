@@ -91,3 +91,18 @@ def verify(path: Path) -> Verification:
                 return Verification(False, count, previous, number)
             previous, count = line_hash(line), count + 1
     return Verification(True, count, previous, None)
+
+
+def anchored_at(path: Path, head: str) -> int | None:
+    """The line whose hash is `head` (0 for the genesis head of an empty log), or None.
+
+    `head` is one saved somewhere else earlier. A log cut back before that line, or rewritten
+    from scratch, no longer contains it. Run `verify` first: only on an intact chain does a
+    line's hash vouch for every line before it."""
+    if head == GENESIS:
+        return 0
+    with path.open(encoding="utf-8") as f:
+        for number, raw in enumerate(f, 1):
+            if line_hash(raw.rstrip("\n")) == head:
+                return number
+    return None
