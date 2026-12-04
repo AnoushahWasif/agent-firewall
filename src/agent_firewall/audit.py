@@ -9,8 +9,9 @@ there's one agent, and the 2026-07-28 protocol has no sessions, so their lines h
 
 Every line carries the SHA-256 of the line before it (the first carries 64 zeros), so editing,
 deleting or reordering a line breaks the chain from that point, and `verify` says where. It
-shows tampering; it can't stop someone who can write the file from rewriting all of it. Keep
-the last hash (`AuditLog.head`) somewhere else to anchor it.
+shows tampering; it can't stop someone who can write the file from rewriting all of it, or
+cutting lines off the end. Keep the last hash (`AuditLog.head`) somewhere else: `anchored_at`
+(and `--verify-audit --expect-head`) then shows whether the log still holds it.
 
 Nothing a tool was given or returned goes in: rule reasons never carry data (`Decision`
 refuses reasons over 200 characters, and every rule writes a fixed sentence).
@@ -91,3 +92,18 @@ def verify(path: Path) -> Verification:
                 return Verification(False, count, previous, number)
             previous, count = line_hash(line), count + 1
     return Verification(True, count, previous, None)
+
+
+def anchored_at(path: Path, head: str) -> int | None:
+    """The line whose hash is `head` (0 for the genesis head of an empty log), or None.
+
+    `head` is one saved somewhere else earlier. A log cut back before that line, or rewritten
+    from scratch, no longer contains it. Run `verify` first: only on an intact chain does a
+    line's hash vouch for every line before it."""
+    if head == GENESIS:
+        return 0
+    with path.open(encoding="utf-8") as f:
+        for number, raw in enumerate(f, 1):
+            if line_hash(raw.rstrip("\n")) == head:
+                return number
+    return None

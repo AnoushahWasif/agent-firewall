@@ -216,3 +216,35 @@ async def test_an_agent_reaches_the_http_firewall_as_a_real_process(tmp_path):
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+
+
+def test_verify_audit_against_a_saved_head(tmp_path, capsys):
+    from agent_firewall.audit import AuditLog
+    from agent_firewall.checks.verdict import ALLOWED
+
+    path = tmp_path / "audit.jsonl"
+    log = AuditLog(path)
+    for _ in range(3):
+        log.record("call", "files__read_file", ALLOWED)
+    saved = log.head
+    log.record("call", "files__read_file", ALLOWED)
+    assert main(["--verify-audit", str(path), "--expect-head", saved]) == 0
+    assert "expected head is line 3, 1 lines written since" in capsys.readouterr().out
+    # Cut the last two lines: the rest still chains, but the saved head is gone.
+    path.write_text("\n".join(path.read_text().splitlines()[:2]) + "\n")
+    assert main(["--verify-audit", str(path)]) == 0
+    assert main(["--verify-audit", str(path), "--expect-head", saved]) == 1
+    assert "expected head not found" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--verify-audit", "a.jsonl", "--expect-head", "not-a-hash"],
+        ["--verify-audit", "a.jsonl", "--expect-head", "A" * 64],
+        ["--pending", "--approvals", "x", "--expect-head", "0" * 64],
+    ],
+)
+def test_expect_head_must_be_a_hash_next_to_verify_audit(argv):
+    with pytest.raises(SystemExit):
+        main(argv)

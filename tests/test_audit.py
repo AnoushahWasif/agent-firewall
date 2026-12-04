@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from agent_firewall.audit import GENESIS, AuditLog, verify
+from agent_firewall.audit import GENESIS, AuditLog, anchored_at, verify
 from agent_firewall.checks.verdict import Decision, Verdict
 
 
@@ -130,3 +130,35 @@ def test_any_other_extra_field_is_still_refused(tmp_path):
     entry = json.loads(lines(path)[0]) | {"note": "added later"}
     path.write_text(json.dumps(entry, sort_keys=True) + "\n", encoding="utf-8")
     assert verify(path).broken_at == 1
+
+
+def test_a_saved_head_is_found_while_the_log_grows(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    log = write(path, count=2)
+    saved = log.head
+    log.record("call", "files__read_file", decision())
+    assert anchored_at(path, saved) == 2 and anchored_at(path, log.head) == 3
+
+
+def test_cutting_the_last_lines_loses_the_saved_head(tmp_path):
+    """The one edit the chain alone can't show: the remaining lines still verify."""
+    path = tmp_path / "audit.jsonl"
+    saved = write(path, count=4).head
+    path.write_text("\n".join(lines(path)[:3]) + "\n", encoding="utf-8")
+    assert verify(path).ok and anchored_at(path, saved) is None
+
+
+def test_a_log_rewritten_from_scratch_loses_the_saved_head(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    saved = write(path, count=3).head
+    path.unlink()
+    forged = AuditLog(path, clock=iter(range(5000, 6000)).__next__)
+    for i in range(3):
+        forged.record("call", f"files__tool{i}", decision(Verdict.ALLOW, "OK", "looks fine"))
+    assert verify(path).ok and anchored_at(path, saved) is None
+
+
+def test_an_empty_log_is_anchored_by_the_genesis_head(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    path.write_text("", encoding="utf-8")
+    assert anchored_at(path, GENESIS) == 0
