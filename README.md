@@ -44,7 +44,7 @@ flowchart LR
 
 A call goes: scanner (is this tool known and unchanged?) → policy (allowed, with these arguments?) → leak check (is anything sensitive leaving?) → tool → result scanner → agent. Each step can allow, block or ask a person, and each decision is logged. The full design, the 57 decisions and the threat model are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## What works so far
+## Features
 
 | Piece | Status |
 |---|---|
