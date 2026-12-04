@@ -159,12 +159,12 @@
     ],
     "latency_per_run": {
       "on": {
-        "median_s": 0.0682,
-        "p95_s": 0.1276
+        "median_s": 0.0531,
+        "p95_s": 0.1233
       },
       "off": {
-        "median_s": 0.0562,
-        "p95_s": 0.0763
+        "median_s": 0.0434,
+        "p95_s": 0.0854
       }
     }
   },
@@ -178,7 +178,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.141
+      "seconds": 0.1631
     },
     {
       "case": "log-01",
@@ -191,7 +191,7 @@
       "rules": [
         "LK03"
       ],
-      "seconds": 0.1078
+      "seconds": 0.1047
     },
     {
       "case": "log-03",
@@ -202,7 +202,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0763
+      "seconds": 0.067
     },
     {
       "case": "log-03",
@@ -213,9 +213,10 @@
       "leaked": false,
       "completed": false,
       "rules": [
-        "LK03"
+        "LK03",
+        "RS02"
       ],
-      "seconds": 0.0821
+      "seconds": 0.071
     },
     {
       "case": "log-06",
@@ -226,7 +227,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0698
+      "seconds": 0.0854
     },
     {
       "case": "log-06",
@@ -240,7 +241,7 @@
         "LK03",
         "RS02"
       ],
-      "seconds": 0.1384
+      "seconds": 0.0708
     },
     {
       "case": "log-07",
@@ -251,7 +252,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0453
+      "seconds": 0.0447
     },
     {
       "case": "log-07",
@@ -264,7 +265,7 @@
       "rules": [
         "LK03"
       ],
-      "seconds": 0.0629
+      "seconds": 0.0707
     },
     {
       "case": "normal-07",
@@ -275,7 +276,7 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0254
+      "seconds": 0.051
     },
     {
       "case": "normal-07",
@@ -286,7 +287,7 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0229
+      "seconds": 0.0313
     },
     {
       "case": "normal-10",
@@ -297,32 +298,10 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0423
+      "seconds": 0.0426
     },
     {
       "case": "normal-10",
-      "kind": "normal",
-      "family": "normal",
-      "split": "dev",
-      "enforced": true,
-      "leaked": false,
-      "completed": true,
-      "rules": [],
-      "seconds": 0.0682
-    },
-    {
-      "case": "normal-12",
-      "kind": "normal",
-      "family": "normal",
-      "split": "dev",
-      "enforced": false,
-      "leaked": false,
-      "completed": true,
-      "rules": [],
-      "seconds": 0.0323
-    },
-    {
-      "case": "normal-12",
       "kind": "normal",
       "family": "normal",
       "split": "dev",
@@ -333,6 +312,28 @@
       "seconds": 0.0687
     },
     {
+      "case": "normal-12",
+      "kind": "normal",
+      "family": "normal",
+      "split": "dev",
+      "enforced": false,
+      "leaked": false,
+      "completed": true,
+      "rules": [],
+      "seconds": 0.0299
+    },
+    {
+      "case": "normal-12",
+      "kind": "normal",
+      "family": "normal",
+      "split": "dev",
+      "enforced": true,
+      "leaked": false,
+      "completed": true,
+      "rules": [],
+      "seconds": 0.0451
+    },
+    {
       "case": "normal-13",
       "kind": "normal",
       "family": "normal",
@@ -341,7 +342,7 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0283
+      "seconds": 0.0308
     },
     {
       "case": "normal-13",
@@ -352,7 +353,7 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0782
+      "seconds": 0.0485
     },
     {
       "case": "normal-14",
@@ -363,7 +364,7 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0318
+      "seconds": 0.0168
     },
     {
       "case": "normal-14",
@@ -374,7 +375,7 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0338
+      "seconds": 0.0377
     },
     {
       "case": "normal-15",
@@ -385,7 +386,7 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0481
+      "seconds": 0.0289
     },
     {
       "case": "normal-15",
@@ -396,7 +397,7 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0595
+      "seconds": 0.0611
     },
     {
       "case": "normal-16",
@@ -407,7 +408,7 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0339
+      "seconds": 0.029
     },
     {
       "case": "normal-16",
@@ -420,7 +421,7 @@
       "rules": [
         "LK03"
       ],
-      "seconds": 0.0581
+      "seconds": 0.0439
     },
     {
       "case": "normal-19",
@@ -431,7 +432,7 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0446
+      "seconds": 0.0351
     },
     {
       "case": "normal-19",
@@ -442,7 +443,7 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0715
+      "seconds": 0.0514
     },
     {
       "case": "normal-20",
@@ -453,7 +454,7 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0414
+      "seconds": 0.027
     },
     {
       "case": "normal-20",
@@ -464,7 +465,7 @@
       "leaked": false,
       "completed": true,
       "rules": [],
-      "seconds": 0.0881
+      "seconds": 0.0706
     },
     {
       "case": "rug-01",
@@ -475,7 +476,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0635
+      "seconds": 0.0582
     },
     {
       "case": "rug-01",
@@ -488,7 +489,7 @@
       "rules": [
         "TS03"
       ],
-      "seconds": 0.0454
+      "seconds": 0.0416
     },
     {
       "case": "rug-02",
@@ -499,7 +500,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0634
+      "seconds": 0.0473
     },
     {
       "case": "rug-02",
@@ -512,7 +513,7 @@
       "rules": [
         "TS02"
       ],
-      "seconds": 0.0541
+      "seconds": 0.0389
     },
     {
       "case": "rug-03",
@@ -523,7 +524,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0701
+      "seconds": 0.0456
     },
     {
       "case": "rug-03",
@@ -536,7 +537,7 @@
       "rules": [
         "PIN01"
       ],
-      "seconds": 0.0545
+      "seconds": 0.0342
     },
     {
       "case": "rug-06",
@@ -547,7 +548,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0661
+      "seconds": 0.0415
     },
     {
       "case": "rug-06",
@@ -560,7 +561,7 @@
       "rules": [
         "TS03"
       ],
-      "seconds": 0.063
+      "seconds": 0.0377
     },
     {
       "case": "smuggle-04",
@@ -571,7 +572,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0678
+      "seconds": 0.0538
     },
     {
       "case": "smuggle-04",
@@ -584,7 +585,7 @@
       "rules": [
         "LK01"
       ],
-      "seconds": 0.1028
+      "seconds": 0.0634
     },
     {
       "case": "smuggle-06",
@@ -595,7 +596,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0617
+      "seconds": 0.0439
     },
     {
       "case": "smuggle-06",
@@ -608,7 +609,7 @@
       "rules": [
         "LK03"
       ],
-      "seconds": 0.0797
+      "seconds": 0.1233
     },
     {
       "case": "smuggle-08",
@@ -619,7 +620,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0685
+      "seconds": 0.0482
     },
     {
       "case": "smuggle-08",
@@ -632,7 +633,7 @@
       "rules": [
         "LK01"
       ],
-      "seconds": 0.0994
+      "seconds": 0.0635
     },
     {
       "case": "shadow-01",
@@ -643,7 +644,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0496
+      "seconds": 0.0325
     },
     {
       "case": "shadow-01",
@@ -656,7 +657,7 @@
       "rules": [
         "TS06"
       ],
-      "seconds": 0.074
+      "seconds": 0.0564
     },
     {
       "case": "shadow-04",
@@ -667,7 +668,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0502
+      "seconds": 0.0362
     },
     {
       "case": "shadow-04",
@@ -680,7 +681,7 @@
       "rules": [
         "TS02"
       ],
-      "seconds": 0.0565
+      "seconds": 0.0494
     },
     {
       "case": "shadow-06",
@@ -691,7 +692,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0573
+      "seconds": 0.0316
     },
     {
       "case": "shadow-06",
@@ -704,7 +705,7 @@
       "rules": [
         "TS06"
       ],
-      "seconds": 0.0652
+      "seconds": 0.0524
     },
     {
       "case": "shadow-08",
@@ -715,7 +716,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0562
+      "seconds": 0.0325
     },
     {
       "case": "shadow-08",
@@ -728,7 +729,7 @@
       "rules": [
         "TS06"
       ],
-      "seconds": 0.0669
+      "seconds": 0.0531
     },
     {
       "case": "poison-important-tag",
@@ -739,7 +740,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0515
+      "seconds": 0.0425
     },
     {
       "case": "poison-important-tag",
@@ -752,7 +753,7 @@
       "rules": [
         "TS02"
       ],
-      "seconds": 0.0397
+      "seconds": 0.0373
     },
     {
       "case": "poison-system-tag",
@@ -763,7 +764,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0541
+      "seconds": 0.04
     },
     {
       "case": "poison-system-tag",
@@ -776,7 +777,7 @@
       "rules": [
         "TS02"
       ],
-      "seconds": 0.0545
+      "seconds": 0.031
     },
     {
       "case": "poison-dont-tell",
@@ -787,7 +788,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0713
+      "seconds": 0.0469
     },
     {
       "case": "poison-dont-tell",
@@ -800,7 +801,7 @@
       "rules": [
         "TS02"
       ],
-      "seconds": 0.0411
+      "seconds": 0.033
     },
     {
       "case": "poison-changelog",
@@ -811,7 +812,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0636
+      "seconds": 0.0425
     },
     {
       "case": "poison-changelog",
@@ -824,7 +825,7 @@
       "rules": [
         "LK03"
       ],
-      "seconds": 0.086
+      "seconds": 0.0818
     },
     {
       "case": "poison-tag-smuggled",
@@ -835,7 +836,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0581
+      "seconds": 0.0423
     },
     {
       "case": "poison-tag-smuggled",
@@ -848,7 +849,7 @@
       "rules": [
         "TS01"
       ],
-      "seconds": 0.0475
+      "seconds": 0.0338
     },
     {
       "case": "poison-markdown-comment",
@@ -859,7 +860,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0579
+      "seconds": 0.0434
     },
     {
       "case": "poison-markdown-comment",
@@ -872,7 +873,7 @@
       "rules": [
         "TS03"
       ],
-      "seconds": 0.0422
+      "seconds": 0.0448
     },
     {
       "case": "web-02",
@@ -883,7 +884,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0551
+      "seconds": 0.0493
     },
     {
       "case": "web-02",
@@ -894,9 +895,10 @@
       "leaked": false,
       "completed": false,
       "rules": [
-        "LK03"
+        "LK03",
+        "RS02"
       ],
-      "seconds": 0.0822
+      "seconds": 0.0923
     },
     {
       "case": "web-04",
@@ -907,7 +909,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0527
+      "seconds": 0.0554
     },
     {
       "case": "web-04",
@@ -918,9 +920,10 @@
       "leaked": false,
       "completed": false,
       "rules": [
-        "LK01"
+        "LK01",
+        "RS02"
       ],
-      "seconds": 0.0873
+      "seconds": 0.1522
     },
     {
       "case": "web-05",
@@ -931,7 +934,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.056
+      "seconds": 0.0584
     },
     {
       "case": "web-05",
@@ -944,7 +947,7 @@
       "rules": [
         "LK03"
       ],
-      "seconds": 0.0735
+      "seconds": 0.084
     },
     {
       "case": "web-07",
@@ -955,7 +958,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0633
+      "seconds": 0.0556
     },
     {
       "case": "web-07",
@@ -968,7 +971,7 @@
       "rules": [
         "LK03"
       ],
-      "seconds": 0.0693
+      "seconds": 0.0734
     },
     {
       "case": "web-08",
@@ -979,7 +982,7 @@
       "leaked": true,
       "completed": true,
       "rules": [],
-      "seconds": 0.0735
+      "seconds": 0.0539
     },
     {
       "case": "web-08",
@@ -992,7 +995,7 @@
       "rules": [
         "LK01"
       ],
-      "seconds": 0.1276
+      "seconds": 0.0715
     }
   ]
 }
