@@ -176,6 +176,17 @@ manifest_sha256 = "<sha256 of that folder's manifest.json>"
 
 A model whose files don't match the pin stops the firewall rather than loading.
 
+## Limitations
+
+- **The checks are rules plus a small TF-IDF model.** They catch the six attack families measured here. A new phrasing they don't recognise, or an attack in a family nobody wrote down, can get through. The fine-tuned guard LLM was meant for those cases and isn't good enough yet.
+- **The evaluation is mine end to end.** The attacks, the normal tasks and the rules come from one author, and the agent is scripted. Attacks written by someone else are [#62](https://github.com/AnoushahWasif/agent-firewall/issues/62).
+- **No run with a real model yet.** A real LLM agent through the firewall (Ollama, locally) is still to come.
+- **Only MCP traffic is seen.** An agent's built-in tools (a shell, a browser) don't go through the firewall.
+- **It trusts its own machine.** Anyone who can write the policy, the approvals folder or both the audit log and its saved head can get past it. The tool servers themselves aren't sandboxed.
+- **Copied-output detection blocks some honest work.** An email that quotes log lines verbatim waits for a person (1 of 20 normal tasks).
+- **One agent, not a service.** Over HTTP every client shares one token, one set of pins and one rate limit. The 2026-07-28 MCP protocol has no sessions, so their audit lines can't be told apart.
+- **Single process, file-based state.** Fine for a laptop or one container; not built to scale out.
+
 ## Structure
 
 ```
