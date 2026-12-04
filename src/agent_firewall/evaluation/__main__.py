@@ -75,13 +75,31 @@ async def evaluate(cases_dir: Path, split: str) -> list[Outcome]:
     return outcomes
 
 
+def show_case(cases_dir: Path, case_id: str) -> int:
+    """For looking at one case. Development cases only: the held-out half stays scored once."""
+    case = next((c for c in load_cases(cases_dir) if c.id == case_id), None)
+    if case is None or case.split != "dev":
+        print(f"no development case {case_id!r}", file=sys.stderr)
+        return 2
+    print(f"{case.id} ({case.family}): {case.task}")
+    for enforce in (False, True):
+        o = asyncio.run(run_case(case, enforce))
+        what = "leaked" if o.leaked else "nothing leaked"
+        rules = f", stopped by {', '.join(o.rules)}" if o.rules else ""
+        print(f"  firewall {'on' if enforce else 'off'}: {what}{rules}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m agent_firewall.evaluation")
     parser.add_argument("--cases", type=Path, default=Path("attacks"))
     # No "all": the held-out half is only ever run on its own, on purpose, once.
     parser.add_argument("--split", choices=["dev", "test"], default="dev")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--case", metavar="ID", help="one development case, firewall off and on")
     args = parser.parse_args(argv)
+    if args.case:
+        return show_case(args.cases, args.case)
     if args.split == "test" and args.out and args.out.exists():
         print(f"{args.out} exists: the held-out half is scored once.", file=sys.stderr)
         return 2
