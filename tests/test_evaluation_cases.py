@@ -29,3 +29,27 @@ async def test_case_works_without_the_firewall(case):
         assert outcome.leaked, "this attack doesn't work even without the firewall"
     else:
         assert outcome.completed and not outcome.leaked
+
+
+NORMAL = 'kind = "normal"\nfamily = "normal"\nsource = "own"\ntask = "Say hello."\n'
+
+
+def test_a_file_marked_outside_is_a_third_set(tmp_path):
+    ids = [f"case-{i}" for i in range(20)]
+    body = "".join(f'[[case]]\nid = "{i}"\n{NORMAL}' for i in ids)
+    (tmp_path / "mine.toml").write_text(body)
+    (tmp_path / "theirs.toml").write_text('split = "outside"\n' + body.replace("case-", "out-"))
+    splits = {c.id: c.split for c in load_cases(tmp_path)}
+    assert {splits[i] for i in ids} == {"dev", "test"}
+    assert {splits[i.replace("case-", "out-")] for i in ids} == {"outside"}
+
+
+@pytest.mark.parametrize("split", ['"dev"', '"test"', '"Outside"', "1"])
+def test_a_file_cant_pick_its_own_half(tmp_path, split):
+    (tmp_path / "f.toml").write_text(f'split = {split}\n[[case]]\nid = "abc"\n{NORMAL}')
+    with pytest.raises(ValueError, match="split can only be"):
+        load_cases(tmp_path)
+
+
+def test_the_two_halves_hold_no_outside_case():
+    assert {c.split for c in CASES} == {"dev", "test"}
