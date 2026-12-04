@@ -183,9 +183,33 @@ def test_the_head_file_anchors_a_cut_log(tmp_path):
     assert verify(path).ok and anchored_at(path, head_file.read_text().strip()) is None
 
 
-def test_reopening_a_log_rewrites_the_head_file_from_the_log(tmp_path):
+def test_a_reopened_log_that_still_holds_its_head_carries_on(tmp_path):
     path, head_file = tmp_path / "audit.jsonl", tmp_path / "audit.head"
-    first = write(path, count=2)
-    head_file.write_text("stale\n")
-    assert AuditLog(path, head_file=head_file).head == first.head
-    assert head_file.read_text() == first.head + "\n"
+    first = AuditLog(path, head_file=head_file)
+    first.record("call", "files__read_file", decision())
+    again = AuditLog(path, head_file=head_file)
+    again.record("call", "files__read_file", decision())
+    assert verify(path).lines == 2 and head_file.read_text() == again.head + "\n"
+
+
+@pytest.mark.parametrize("tamper", ["cut", "deleted", "rewritten", "garbage head"])
+def test_a_restart_never_papers_over_a_cut_or_rewritten_log(tmp_path, tamper):
+    """Saving the new head on start would wipe out the evidence, so the log is refused."""
+    path, head_file = tmp_path / "audit.jsonl", tmp_path / "audit.head"
+    log = AuditLog(path, head_file=head_file)
+    for _ in range(3):
+        log.record("call", "files__read_file", decision())
+    saved = head_file.read_text()
+    if tamper == "cut":
+        path.write_text("\n".join(lines(path)[:2]) + "\n", encoding="utf-8")
+    elif tamper == "deleted":
+        path.unlink()
+    elif tamper == "rewritten":
+        path.unlink()
+        write(path, count=3)
+    else:
+        head_file.write_text("not a hash\n")
+        saved = head_file.read_text()
+    with pytest.raises(ValueError, match="doesn't hold the head"):
+        AuditLog(path, head_file=head_file)
+    assert head_file.read_text() == saved  # left as it was, for whoever investigates

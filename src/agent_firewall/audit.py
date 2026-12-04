@@ -56,6 +56,16 @@ class AuditLog:
         result = verify(path) if path.exists() else Verification(True, 0, GENESIS, None)
         if not result.ok:
             raise ValueError(f"{path} is already broken at line {result.broken_at}")
+        # And it must still hold the head saved last time. Otherwise lines were cut, or the log
+        # rewritten, and saving the new head would wipe out the evidence.
+        if head_file is not None and head_file.exists():
+            saved = head_file.read_text(encoding="utf-8").strip()
+            found = anchored_at(path, saved) if path.exists() else (0 if saved == GENESIS else None)
+            if found is None:
+                raise ValueError(
+                    f"{path} doesn't hold the head saved in {head_file}: "
+                    "lines were cut or the log was rewritten"
+                )
         self.head = result.head
         self._save_head()
 
