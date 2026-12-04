@@ -85,6 +85,7 @@ def run_dashboard(config_path: Path, port: int) -> int:
     sources = dashboard.Sources(
         folder / settings.audit_log if settings.audit_log else None,
         Approvals(folder / settings.approvals.folder) if settings.approvals else None,
+        folder / settings.audit_head if settings.audit_head else None,
     )
     try:
         server = dashboard.serve(sources, port)
