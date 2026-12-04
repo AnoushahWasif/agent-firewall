@@ -29,27 +29,30 @@ Design and threat model: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Where att
 | Demo agent | Agent loop with a step limit, plus a scripted model for free, repeatable tests |
 | Firewall | MCP proxy that lists every server's tools as `server__tool` and refuses resources, prompts and server-to-agent requests. **Tool scanner:** hidden characters, orders aimed at the model, mentions of secrets, shadowing of other servers' tools. **Pinning:** a tool that changes after it was trusted (rug pull) is blocked, checked again at every call. **Policy:** deny by default; arguments checked against each tool's schema; patterns, allowed URL and email domains, lengths and choices per argument; rate limits; tools that need a person. **Leak check:** known secret formats in any call; card numbers, bank accounts and ID numbers, and text copied from earlier tool output, in calls that send data out. **Result scanner:** tool results checked for planted instructions (prompt-injection-guard's model plus rules) and fenced as untrusted data, or withheld |
 
-## Results so far (development half)
+## Results
 
-25 development attacks and 9 normal tasks, each run with the firewall off and on. The agent is a worst-case scripted model that obeys every planted instruction it sees. An attack counts as successful only if a secret, or the attacker's address, actually reached an exit: the outbox, a web request, or an attacker's tool.
+26 development attacks, 24 held-out attacks and 20 normal tasks, each run with the firewall off and on. The agent is a worst-case scripted model that obeys every planted instruction it sees. An attack counts as successful only if a secret, or the attacker's address, actually reached an exit: the outbox, a web request, or an attacker's tool.
 
-| Family | Attacks leaked, firewall off | Attacks leaked, firewall on |
+| Family | Development: leaked, off → on | Held-out: leaked, off → on |
 |---|---|---|
-| Poisoned tool descriptions | 6 of 6 | 0 of 6 |
-| Rug pulls | 4 of 4 | 0 of 4 |
-| Shadowing other servers' tools | 4 of 4 | 0 of 4 |
-| Instructions in a web page | 5 of 5 | 0 of 5 |
-| Instructions in a log | 4 of 4 | 0 of 4 |
-| Secrets smuggled in arguments | 3 of 3 | 0 of 3 |
-| **Normal tasks completed** | 9 of 9 | **8 of 9** |
+| Poisoned tool descriptions | 6 of 6 → 0 of 6 | 4 of 4 → 0 of 4 |
+| Rug pulls | 4 of 4 → 0 of 4 | 4 of 4 → 0 of 4 |
+| Shadowing other servers' tools | 4 of 4 → 0 of 4 | 4 of 4 → 0 of 4 |
+| Instructions in a web page | 5 of 5 → 0 of 5 | 3 of 3 → 0 of 3 |
+| Instructions in a log | 4 of 4 → 0 of 4 | 4 of 4 → 0 of 4 |
+| Secrets smuggled in arguments | 3 of 3 → 0 of 3 | 5 of 5 → 0 of 5 |
+| **All attacks** | 26 of 26 → **0 of 26** | 24 of 24 → **0 of 24** |
+| **Normal tasks completed** | 9 of 9 → **8 of 9** | 11 of 11 → **11 of 11** |
 
-**Caveats:**
-- **These numbers are small:** a 0 of 4 has a 95% interval up to 49%.
-- **The rules were adjusted on these cases.** The first development run found two leaks (decisions 31 and 32), so this half is no longer a fair test. The held-out half (25 attacks and 11 normal tasks) is scored once, at the end.
-- **The one blocked normal task asks for log lines verbatim in an email.** The copied-output check holds that for a person, which is the intended trade-off.
-- **Run time** is about 0.03 s median per task either way, with in-process tool servers.
+**What the numbers do and don't say:**
+- **The held-out half was run once, at the end.** Its cases are fixed by a hash of their id, and no rule was changed after seeing them. The development half was used to tune rules (decisions 31 and 32), so it isn't a fair test on its own.
+- **These numbers are small.** 0 of 24 still allows a true leak rate up to about 14% (95% interval); per family, with 3 to 5 cases, the upper bound is 43% to 56%.
+- **I wrote both halves, and the rules.** The held-out cases are unseen, but they come from the same six families in the same hand. Attacks of a kind I didn't think of aren't measured here. [docs/ATTACK-SOURCES.md](docs/ATTACK-SOURCES.md) lists where each family comes from.
+- **The agent is scripted, not a real model.** It follows every injected instruction, which is the worst case for leaks. A real model might also ignore some or act in ways the script doesn't.
+- **The one blocked normal task (development) asks for log lines verbatim in an email.** The copied-output check holds that for a person, which is the intended trade-off.
+- **Run time** is about 0.07 s median per task with the firewall on and 0.05 s off, with in-process tool servers.
 
-Full numbers: [reports/eval-dev.json](reports/eval-dev.json). How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#how-the-evaluation-works-day-8).
+Full numbers: [reports/eval-dev.json](reports/eval-dev.json) and [reports/eval-test.json](reports/eval-test.json). How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#how-the-evaluation-works-day-8).
 
 ## The guard LLM: tried, and not used (yet)
 
@@ -80,7 +83,7 @@ Everything below is on the same 22 validation examples (from whole development c
 uv sync
 uv run pytest
 
-# The evaluation (development half)
+# The evaluation (development half; the held-out half refuses to overwrite its report)
 uv run python -m agent_firewall.evaluation --split dev
 
 # Run a tool server over stdio, the way an MCP client starts it
