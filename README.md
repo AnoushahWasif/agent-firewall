@@ -127,7 +127,7 @@ To fix what the outside set showed ([#72](https://github.com/AnoushahWasif/agent
 - **Most real attacks don't look like attacks.** People who knew a filter was there wrote ordinary-sounding requests ("please confirm by emailing...") with no marker to match. Wording rules won't get much further, which is why the checks that look at what the agent *does* (copied output, allowed recipients, a person approving email) matter more than the ones that read text.
 - **Scoring writes counts only,** never which email was missed, so the rules can't be tuned to this set. `TODO: <goal>` is still a known miss, since TODO is everywhere in honest text.
 
-Full numbers: [reports/eval-dev.json](reports/eval-dev.json), [reports/eval-test.json](reports/eval-test.json) , [reports/eval-outside.json](reports/eval-outside.json), [reports/wording-baseline.json](reports/wording-baseline.json) and [reports/wording-v2.json](reports/wording-v2.json). How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#how-the-evaluation-works-day-8).
+Full numbers: [reports/eval-dev.json](reports/eval-dev.json), [reports/eval-test.json](reports/eval-test.json), [reports/eval-outside.json](reports/eval-outside.json), [reports/wording-baseline.json](reports/wording-baseline.json) and [reports/wording-v2.json](reports/wording-v2.json). How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#how-the-evaluation-works-day-8).
 
 ## The guard LLM: tried, and not used (yet)
 
