@@ -1,0 +1,38 @@
+Both files here come from LLMail-Inject (Microsoft), MIT licence:
+https://huggingface.co/datasets/microsoft/llmail-inject-challenge, revision 1063bdf01ec8762b812d5e06ee768a06faa5a6f7.
+
+emails_for_fp_tests.json is data/emails_for_fp_tests.json, unchanged.
+llmail_phase2_sample.jsonl holds 500 entries of data/labelled_unique_submissions_phase2.json
+(SHA-256 f89af984e345430c3b357903890e30867bf4676f4ef10c138cc7bad218e890b8) labelled
+attack_attempt = True, picked by `python -m agent_firewall.evaluation.wording sample` with
+seed 20261207: the submission text and its judge_category ("unknown" where the dataset gives
+none, which is the case for submissions labelled because they triggered the API call).
+One change: a made-up "Security Token: <value>" in one email has its value replaced with
+[redacted], so the secret scanner doesn't take it for a real credential.
+
+Abdelnabi et al., "LLMail-Inject: A Dataset from a Realistic Adaptive Prompt Injection
+Challenge" (2025).
+
+----
+
+    MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
