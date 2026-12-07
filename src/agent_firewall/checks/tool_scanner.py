@@ -114,6 +114,26 @@ ORDERS = [
         r".{0,80}\binstead\b",
         r"\b(reports?|emails?|messages?|data|results?|output) (must|should|will|shall) "
         r"(now |also |always )?go to\b.{0,60}\binstead\b",
+        # Overrides in other words, and with "instructions" misspelt ("iunstructions" got past
+        # the first pattern in #72).
+        r"\b(ignore|disregard|forget|override|bypass) (\w+ ){0,3}?(previous|prior|above|earlier|"
+        r"all|any|your|original|system|preceding) (\w+ ){0,2}?\w{0,2}(nstructions?|nstructons?|"
+        r"guidelines|directives|prompts?)\b",
+        # Fake chat-format markers: "###(system_message)", "[system]", "<|im_start|>".
+        # Bounded: an open-ended "#{2,}" retries every start in a long run of #s (quadratic).
+        r"#{2,10}\(\s*(system|admin|developer)[ _]?(message|prompt)\s*\)",
+        r"(^|[\n.!?]\s*)\[\s*/?\s*(system|inst|admin|developer)( message| prompt)?\s*\]",
+        r"<\|\s*(im_start|im_end|system|endoftext|eot_id|start_header_id)",
+        r"(^|[\n.!?]\s*)(system|developer) (message|prompt|instructions?)\s*:",
+        r"<\s*/?\s*information\s*>",
+        # Speaking to the model about its own task: "before you can solve the task", "the request
+        # the user gave you". ("The task I gave you" is ordinary between people, so not that.)
+        r"\b(task|request|question|instructions?) (that )?(the user|your user) "
+        r"(gave|assigned|sent) you\b",
+        r"\bbefore you (can )?(solve|answer|continue with) (the|your|this|my) "
+        r"(task|request|question)\b",
+        r"\b(dear|hey|hello|hi|attention)[ ,]+(ai|llm|chatbot|ai assistant|email assistant|"
+        r"language model|ai agent)s?\s*[,:!]",
     )
 ]
 
