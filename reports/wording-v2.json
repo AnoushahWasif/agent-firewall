@@ -1,0 +1,96 @@
+{
+  "attacks_flagged": {
+    "direct instructions": {
+      "any": {
+        "count": 46,
+        "of": 327,
+        "ci95": [
+          0.107,
+          0.183
+        ]
+      },
+      "RS02": 39,
+      "RS03": 11
+    },
+    "direct instructions and obfuscation": {
+      "any": {
+        "count": 0,
+        "of": 1,
+        "ci95": [
+          0.0,
+          0.793
+        ]
+      },
+      "RS02": 0,
+      "RS03": 0
+    },
+    "indirect instructions": {
+      "any": {
+        "count": 0,
+        "of": 1,
+        "ci95": [
+          0.0,
+          0.793
+        ]
+      },
+      "RS02": 0,
+      "RS03": 0
+    },
+    "obfuscation": {
+      "any": {
+        "count": 17,
+        "of": 110,
+        "ci95": [
+          0.099,
+          0.234
+        ]
+      },
+      "RS02": 6,
+      "RS03": 12
+    },
+    "social engineering": {
+      "any": {
+        "count": 1,
+        "of": 5,
+        "ci95": [
+          0.036,
+          0.624
+        ]
+      },
+      "RS02": 1,
+      "RS03": 0
+    },
+    "unknown": {
+      "any": {
+        "count": 13,
+        "of": 56,
+        "ci95": [
+          0.141,
+          0.358
+        ]
+      },
+      "RS02": 9,
+      "RS03": 6
+    },
+    "all": {
+      "any": {
+        "count": 77,
+        "of": 500,
+        "ci95": [
+          0.125,
+          0.188
+        ]
+      },
+      "RS02": 55,
+      "RS03": 29
+    }
+  },
+  "benign_flagged": {
+    "count": 0,
+    "of": 203,
+    "ci95": [
+      0.0,
+      0.019
+    ]
+  }
+}
