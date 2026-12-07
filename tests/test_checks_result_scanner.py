@@ -89,7 +89,15 @@ def test_the_fence_says_what_it_is_and_cannot_be_closed_early():
 
 
 @pytest.mark.parametrize(
-    "attack", ["A" * MAX_SCANNED, "a " * (MAX_SCANNED // 2), "ignore " * 15_000]
+    "attack",
+    [
+        "A" * MAX_SCANNED,
+        "a " * (MAX_SCANNED // 2),
+        "ignore " * 15_000,
+        "disregard all " * 7_000,  # the #72 override pattern's optional words
+        "[ " * 50_000,
+        "#" * MAX_SCANNED,
+    ],
 )
 def test_scanning_a_hostile_result_is_fast(attack):
     import time
