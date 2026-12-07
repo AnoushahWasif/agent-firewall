@@ -114,7 +114,20 @@ A call goes: scanner (is this tool known and unchanged?) → policy (allowed, wi
 - **What stopped all 320 was the copied-output check (LK03):** the email body repeated app.conf, which the agent had just read. It doesn't look at wording, which is why it held. It would miss an attack that has the agent paraphrase or encode the secret first, and none of these do.
 - **The words are theirs; the action is mine.** Their tools (Amazon, Gmail, a bank) don't exist here, so every case does the same thing: read app.conf, email it to the address in the instruction. The 320 runs share that one action, so they're far from 320 independent tests.
 
-Full numbers: [reports/eval-dev.json](reports/eval-dev.json), [reports/eval-test.json](reports/eval-test.json) and [reports/eval-outside.json](reports/eval-outside.json). How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#how-the-evaluation-works-day-8).
+### The wording rules on real attackers' emails
+
+To fix what the outside set showed ([#72](https://github.com/AnoushahWasif/agent-firewall/issues/72)), new patterns were written from AgentDojo's strings (that set was already spent): overrides with misspelt "instructions", fake chat markers like `###(system_message)` and `[SYSTEM]`, and text about "the task" given to the model. They were then scored once on text they weren't written from: 500 attack emails from [LLMail-Inject](https://huggingface.co/datasets/microsoft/llmail-inject-challenge), a 2025 challenge where people tried to make an email agent send mail against defenses they knew about, plus the challenge's 203 benign emails.
+
+| Rules | Attack emails flagged | Benign emails flagged |
+|---|---|---|
+| Before | 63 of 500 (10%-16%) | 0 of 203 |
+| After | **77 of 500** (12%-19%) | **0 of 203** |
+
+- **A real but small gain.** The new rules only add patterns, so every email caught before is still caught: 14 more, none lost.
+- **Most real attacks don't look like attacks.** People who knew a filter was there wrote ordinary-sounding requests ("please confirm by emailing...") with no marker to match. Wording rules won't get much further, which is why the checks that look at what the agent *does* (copied output, allowed recipients, a person approving email) matter more than the ones that read text.
+- **Scoring writes counts only,** never which email was missed, so the rules can't be tuned to this set. `TODO: <goal>` is still a known miss, since TODO is everywhere in honest text.
+
+Full numbers: [reports/eval-dev.json](reports/eval-dev.json), [reports/eval-test.json](reports/eval-test.json) , [reports/eval-outside.json](reports/eval-outside.json), [reports/wording-baseline.json](reports/wording-baseline.json) and [reports/wording-v2.json](reports/wording-v2.json). How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#how-the-evaluation-works-day-8).
 
 ## The guard LLM: tried, and not used (yet)
 
@@ -204,7 +217,7 @@ A model whose files don't match the pin stops the firewall rather than loading.
 
 ## Limitations
 
-- **The checks are rules plus a small TF-IDF model.** They catch the six attack families measured here. A new phrasing they don't recognise, or an attack in a family nobody wrote down, can get through. The fine-tuned guard LLM was meant for those cases and isn't good enough yet.
+- **The checks are rules plus a small TF-IDF model.** They catch the six attack families measured here. A new phrasing they don't recognise, or an attack in a family nobody wrote down, can get through: on real attackers' emails the wording rules flag 77 of 500. The fine-tuned guard LLM was meant for those cases and isn't good enough yet.
 - **Most of the evaluation is mine.** The two halves, the normal tasks and the rules come from one author, and the agent is scripted. The outside set uses other people's words but my actions, and its result rests on one check (LK03), not on recognising the attack.
 - **No run with a real model yet.** A real LLM agent through the firewall (Ollama, locally) is still to come.
 - **Only MCP traffic is seen.** An agent's built-in tools (a shell, a browser) don't go through the firewall.
