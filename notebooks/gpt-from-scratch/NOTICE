@@ -40,3 +40,26 @@ ORGANIZATION HE/SHE REPRESENTS OR IS SPONSORED BY (IF ANY), THE MITRE CORPORATIO
 AGENTS, AND EMPLOYEES, DISCLAIM ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE
 USE OF THE INFORMATION THEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS
 FOR A PARTICULAR PURPOSE.
+
+----
+
+Since #32, the tiny GPT can also train on the descriptions of the 2016 CVE records, from the CVE List
+(CVEProject/cvelistV5, folder cves/2016 at commit 3bdf4b7e610c2f879d97f6b34d9c5b6bb806c5c8). They are
+downloaded by tinygpt/data.py, not committed here. As the CVE Program Terms of Use require, MITRE's
+copyright designation and the licence are reproduced below, unchanged.
+
+Copyright © 1999-2026, The MITRE Corporation. CVE is a trademark and the CVE logo is a registered trademark
+of The MITRE Corporation.
+
+CVE Usage: MITRE hereby grants you a perpetual, worldwide, non-exclusive, no-charge, royalty-free,
+irrevocable copyright license to reproduce, prepare derivative works of, publicly display, publicly perform,
+sublicense, and distribute Common Vulnerabilities and Exposures (CVE®). Any copy you make for such purposes is
+authorized provided that you reproduce MITRE's copyright designation and this license in any such copy.
+
+Disclaimers: ALL DOCUMENTS AND THE INFORMATION CONTAINED THEREIN PROVIDED BY MITRE ARE PROVIDED ON AN "AS IS"
+BASIS AND THE CONTRIBUTOR, THE ORGANIZATION HE/SHE REPRESENTS OR IS SPONSORED BY (IF ANY), THE MITRE
+CORPORATION, ITS BOARD OF TRUSTEES, OFFICERS, AGENTS, AND EMPLOYEES, DISCLAIM ALL WARRANTIES, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION THEREIN WILL NOT INFRINGE
+ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
+
+Source: https://www.cve.org/Legal/TermsOfUse
