@@ -40,9 +40,29 @@ What it writes, from [samples.md](reports/samples.md):
 
 ## What it shows
 
-- **The gap between the curves is memorising.** From about step 1,000 the training loss keeps falling and the validation loss almost stops (3.02 to 2.76). 3,000 steps of 32 x 128 tokens is about 34 passes over 357k tokens: the model is learning these documents, not ATT&CK. More data would help more than more steps or a bigger model.
+- **The gap between the curves is memorising.** From about step 1,000 the training loss keeps falling and the validation loss almost stops (3.02 to 2.76). 3,000 steps of 32 x 128 tokens is about 34 passes over 357k tokens: the model is learning these documents, not ATT&CK. I expected more data to help more than more steps or a bigger model; the next section tests that, and at the same number of steps it didn't.
 - **Attention finds structure without being told.** In the last layer ([attention.png](reports/attention.png)), on "Adversaries may dump credentials from LSASS memory to obtain account passwords", `credentials` looks hardest at `um` (a piece of `dump`): the object finds its verb. The letters of `LSASS`, split into single-letter tokens, look at each other, and the final `s` of `passwords` looks at `password`.
 - **The tokenizer learned the domain.** With only 1,024 tokens, `Adversaries`, `credentials`, `password` and `account` are single tokens, while `LSASS` is five letters: frequent words get merged, rare names don't.
+
+## More text: the 2016 CVE descriptions (#32)
+
+To stop the memorising, I added the descriptions of the 2016 CVE records: 9,201 after dropping rejected records and exact repeats, from a pinned commit of the official CVE list (see [NOTICE](NOTICE)). They split 90/10 like the ATT&CK documents and only add to the training text. The 182 held-out ATT&CK documents stay the same, and nothing else changes: same model, same 3,000 steps.
+
+The score is in bits per byte, not loss per token. The tokenizer is trained on the new text too, so it cuts the same held-out ATT&CK text into 44,348 tokens instead of 39,886, and losses per token no longer compare.
+
+| Held-out ATT&CK, bits per byte | Step 1,000 | Step 2,000 | Step 2,750 | Step 3,000 |
+|---|---|---|---|---|
+| ATT&CK only (the run above) | 1.484 | 1.376 | **1.356** | not run |
+| ATT&CK + CVE | 1.747 | 1.557 | 1.506 | **1.497** |
+
+```bash
+uv run python -m tinygpt.train --cves --out runs/tinygpt-cve    # fetches cves/2016 once (about 4 minutes), then about an hour
+```
+
+- **It got worse, by 0.14 bits per byte.** Training text went from 357k to 1.26 million tokens, and only 31% of it (by bytes) is ATT&CK now. With the same 3,000 steps the model sees ATT&CK text about a third as often, and some of the tokenizer's 1,024 tokens go to CVE words like product names and version numbers.
+- **The memorising did stop.** The old run's validation loss gained 0.009 bits per byte in its last 500 steps. The new run gained 0.021 and was still improving at step 3,000: it ran out of steps, not data. 3,000 steps is now about 10 passes over the text instead of 34.
+- **What it would take:** more steps, probably three times as many to match the passes, or about three hours on this CPU. That's a fair test I haven't run. Until then the ATT&CK-only run stays the default, and `--cves` is opt-in.
+- **CVE text is narrow.** Most descriptions follow a few patterns ("X in Y before Z allows remote attackers to ... via ..."). On its own held-out 920 descriptions the new run reached 1.72 nats per token, lower than ATT&CK's 2.74, because those patterns are easy to predict.
 
 ## Dead ends and fixes along the way
 
