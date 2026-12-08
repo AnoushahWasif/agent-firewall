@@ -1,7 +1,17 @@
 import json
+import math
 
 import torch
-from tinygpt.train import SEPARATOR, Settings, evaluate, load, lr_at, split, train
+from tinygpt.train import (
+    SEPARATOR,
+    Settings,
+    bits_per_byte,
+    evaluate,
+    load,
+    lr_at,
+    split,
+    train,
+)
 
 DOCS = [
     f"Adversaries may use technique {i} to steal credentials from memory on host {i % 7}. "
@@ -66,3 +76,30 @@ def test_the_weights_kept_are_the_best_on_validation(tmp_path):
     _, val_docs = split(DOCS, TINY.seed)
     val = torch.tensor(tok.encode(SEPARATOR.join(val_docs)), dtype=torch.long)
     assert abs(evaluate(model, val, TINY) - losses[run["best_step"]]) < 1e-4
+
+
+CVES = [
+    f"SQL injection in the search page of Example CMS {i}.{i % 5} lets remote attackers "
+    "read the database via the q parameter."
+    for i in range(40)
+]
+
+
+def test_cves_add_training_text_but_attack_validation_stays_the_same(tmp_path):
+    plain = train(DOCS, TINY, tmp_path / "plain", log=lambda line: None)
+    more = train(DOCS, TINY, tmp_path / "more", log=lambda line: None, cves=CVES)
+    assert more["documents"] == {
+        "train": 54, "validation": 6, "cve_train": 36, "cve_validation": 4,
+    }  # fmt: skip
+    assert more["validation_bytes"] == plain["validation_bytes"]
+    assert more["tokens"]["train"] > plain["tokens"]["train"]
+    last = more["history"][-1]
+    assert "cve_val_loss" in last and "cve_val_loss" not in plain["history"][-1]
+    assert last["val_bits_per_byte"] == bits_per_byte(
+        last["val_loss"], more["tokens"]["validation"], more["validation_bytes"]
+    )
+
+
+def test_bits_per_byte_converts_nats_per_token():
+    # 2 tokens per 8 bytes at ln 2 nats a token: 1 bit per token, a quarter bit per byte.
+    assert bits_per_byte(math.log(2), 2, 8) == 0.25

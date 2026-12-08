@@ -3,7 +3,10 @@
     uv run --group gpt python -m tinygpt.train --out runs/tinygpt      (from this folder)
 
 Documents are split into training and validation before anything else, and the tokenizer is
-trained on the training documents only, so validation text tells it nothing. The run writes
+trained on the training documents only, so validation text tells it nothing. With --cves, CVE
+descriptions are split the same way and added: the ATT&CK validation documents stay the same
+ones, so runs with and without them are scored on the same text (in bits per byte, because a
+tokenizer trained on different text cuts it into a different number of tokens). The run writes
 its weights as safetensors (no pickle), its settings and tokenizer as JSON, and a log of the
 losses and samples taken along the way.
 """
@@ -19,7 +22,7 @@ from pathlib import Path
 import torch
 from safetensors.torch import load_file, save_file
 
-from tinygpt.data import documents, download
+from tinygpt.data import cve_documents_from, documents, download, download_cves
 from tinygpt.model import GPT, Config
 from tinygpt.tokenizer import Tokenizer
 
@@ -74,6 +77,11 @@ def evaluate(model: GPT, data: torch.Tensor, s: Settings, batches: int = 20) -> 
     return sum(losses) / len(losses)
 
 
+def bits_per_byte(loss: float, tokens: int, size: int) -> float:
+    """Nats per token to bits per byte of text, so tokenizers of different sizes compare."""
+    return loss * tokens / size / math.log(2)
+
+
 def sample(model: GPT, tok: Tokenizer, prompt: str, tokens: int) -> str:
     model.eval()
     torch.manual_seed(0)
@@ -86,12 +94,17 @@ def sample(model: GPT, tok: Tokenizer, prompt: str, tokens: int) -> str:
 PROMPTS = ["Adversaries may", "The malware", "To mitigate"]
 
 
-def train(docs: list[str], s: Settings, out: Path, log=print) -> dict:
+def train(
+    docs: list[str], s: Settings, out: Path, log=print, cves: list[str] | None = None
+) -> dict:
     torch.manual_seed(s.seed)
     train_docs, val_docs = split(docs, s.seed)
-    tok = Tokenizer.train(SEPARATOR.join(train_docs), s.vocab_size)
+    cve_train, cve_val = split(cves, s.seed) if cves else ([], [])
+    tok = Tokenizer.train(SEPARATOR.join(train_docs + cve_train), s.vocab_size)
     encode = lambda ds: torch.tensor(tok.encode(SEPARATOR.join(ds)), dtype=torch.long)  # noqa: E731
-    train_ids, val_ids = encode(train_docs), encode(val_docs)
+    train_ids, val_ids = encode(train_docs + cve_train), encode(val_docs)
+    val_bytes = len(SEPARATOR.join(val_docs).encode("utf-8"))
+    cve_val_ids = encode(cve_val) if cve_val else None
     config = Config(tok.size, s.block_size, s.n_layer, s.n_head, s.n_embd, s.dropout)
     model = GPT(config)
     optimiser = torch.optim.AdamW(model.parameters(), lr=s.lr, weight_decay=0.1)
@@ -108,6 +121,9 @@ def train(docs: list[str], s: Settings, out: Path, log=print) -> dict:
                 "seconds": round(time.perf_counter() - started, 1),
                 "samples": {p: sample(model, tok, p, s.sample_tokens) for p in PROMPTS},
             }
+            entry["val_bits_per_byte"] = bits_per_byte(entry["val_loss"], len(val_ids), val_bytes)
+            if cve_val_ids is not None:
+                entry["cve_val_loss"] = evaluate(model, cve_val_ids, s)
             history.append(entry)
             log(f"step {step}: train {entry['train_loss']:.3f}, val {entry['val_loss']:.3f}")
             # The weights kept are the ones with the lowest validation loss so far: once the
@@ -119,8 +135,18 @@ def train(docs: list[str], s: Settings, out: Path, log=print) -> dict:
             summary = {
                 "settings": asdict(s),
                 "parameters": model.parameters_count(),
-                "documents": {"train": len(train_docs), "validation": len(val_docs)},
-                "tokens": {"train": len(train_ids), "validation": len(val_ids)},
+                "documents": {
+                    "train": len(train_docs),
+                    "validation": len(val_docs),
+                    "cve_train": len(cve_train),
+                    "cve_validation": len(cve_val),
+                },
+                "tokens": {
+                    "train": len(train_ids),
+                    "validation": len(val_ids),
+                    "cve_validation": 0 if cve_val_ids is None else len(cve_val_ids),
+                },
+                "validation_bytes": val_bytes,
                 "best_step": best_step,
                 "history": history,
             }
@@ -167,9 +193,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", type=Path, default=Path("runs/tinygpt"))
     parser.add_argument("--data", type=Path, default=Path("data/enterprise-attack.json"))
     parser.add_argument("--steps", type=int, default=Settings.steps)
+    parser.add_argument("--cves", action="store_true", help="add the CVE descriptions (#32)")
+    parser.add_argument("--cve-data", type=Path, default=Path("data/cve-2016.json"))
     args = parser.parse_args(argv)
     docs = documents(download(args.data).read_bytes())
-    train(docs, Settings(steps=args.steps), args.out, log=lambda line: print(line, flush=True))
+    cves = cve_documents_from(download_cves(args.cve_data)) if args.cves else None
+    log = lambda line: print(line, flush=True)  # noqa: E731
+    train(docs, Settings(steps=args.steps), args.out, log=log, cves=cves)
 
 
 if __name__ == "__main__":
