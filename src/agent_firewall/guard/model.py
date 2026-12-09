@@ -71,6 +71,22 @@ def download(name: str) -> Path:
     return folder
 
 
+def load_base(folder: Path, dtype: str, low_cpu_mem_usage: bool = False):
+    """The downloaded base model: safetensors only, and no compiled kernels from the Hub.
+    transformers 5.25 made kernels the default, and they aren't covered by the pinned commit
+    or the weights hash."""
+    import torch
+    from transformers import AutoModelForCausalLM
+
+    return AutoModelForCausalLM.from_pretrained(
+        folder,
+        dtype=getattr(torch, dtype),
+        use_safetensors=True,
+        use_kernels=False,
+        low_cpu_mem_usage=low_cpu_mem_usage,
+    )
+
+
 @dataclass
 class Guard:
     tokenizer: object
@@ -79,13 +95,10 @@ class Guard:
     @classmethod
     def load(cls, folder: Path, dtype: str, adapter: Path | None = None) -> "Guard":
         """The base model, with a LoRA adapter on top if one is given."""
-        import torch
-        from transformers import AutoModelForCausalLM, AutoTokenizer
+        from transformers import AutoTokenizer
 
         tokenizer = AutoTokenizer.from_pretrained(folder)
-        model = AutoModelForCausalLM.from_pretrained(
-            folder, dtype=getattr(torch, dtype), use_safetensors=True, low_cpu_mem_usage=True
-        )
+        model = load_base(folder, dtype, low_cpu_mem_usage=True)
         if adapter is not None:
             from peft import PeftModel
 

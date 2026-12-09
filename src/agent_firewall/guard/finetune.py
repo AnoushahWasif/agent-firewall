@@ -85,17 +85,15 @@ def train(
 ) -> dict:
     import torch
     from peft import LoraConfig, get_peft_model
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoTokenizer
 
-    from agent_firewall.guard.model import MODELS, download
+    from agent_firewall.guard.model import MODELS, download, load_base
 
     torch.manual_seed(s.seed)
     pinned = MODELS[s.model]
     folder = download(s.model)
     tokenizer = AutoTokenizer.from_pretrained(folder)
-    base = AutoModelForCausalLM.from_pretrained(
-        folder, dtype=getattr(torch, pinned.dtype), use_safetensors=True
-    )
+    base = load_base(folder, pinned.dtype)
     model = get_peft_model(
         base,
         LoraConfig(
