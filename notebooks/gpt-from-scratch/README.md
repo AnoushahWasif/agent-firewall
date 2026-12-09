@@ -55,13 +55,19 @@ The score is in bits per byte, not loss per token. The tokenizer is trained on t
 | ATT&CK only (the run above) | 1.484 | 1.376 | **1.356** | not run |
 | ATT&CK + CVE | 1.747 | 1.557 | 1.506 | **1.497** |
 
+| Longer run (#77), ATT&CK + CVE, 9,000 steps | Step 3,000 | Step 5,000 | Step 7,000 | Step 8,750 (best) | Step 9,000 |
+|---|---|---|---|---|---|
+| Held-out ATT&CK, bits per byte | 1.513 | 1.431 | 1.387 | **1.371** | 1.373 |
+
 ```bash
 uv run python -m tinygpt.train --cves --out runs/tinygpt-cve    # fetches cves/2016 once (about 4 minutes), then about an hour
+uv run python -m tinygpt.train --cves --steps 9000 --out runs/tinygpt-cve-9k    # about three hours
 ```
 
 - **It got worse, by 0.14 bits per byte.** Training text went from 357k to 1.26 million tokens, and only 31% of it (by bytes) is ATT&CK now. With the same 3,000 steps the model sees ATT&CK text about a third as often, and some of the tokenizer's 1,024 tokens go to CVE words like product names and version numbers.
 - **The memorising did stop.** The old run's validation loss gained 0.009 bits per byte in its last 500 steps. The new run gained 0.021 and was still improving at step 3,000: it ran out of steps, not data. 3,000 steps is now about 10 passes over the text instead of 34.
-- **What it would take:** more steps, probably three times as many to match the passes, or about three hours on this CPU. That's a fair test I haven't run. Until then the ATT&CK-only run stays the default, and `--cves` is opt-in.
+- **Three times the steps didn't close the gap.** Run for 9,000 steps (#77, about 30 passes, close to the old run's 34), the CVE run got to 1.371 at best, still behind the ATT&CK-only 1.356, and it had flattened over its last 1,000 steps. CVE descriptions are a different kind of text: they teach product names, versions and "allows remote attackers to", not how ATT&CK describes behaviour. For this model, more text of a different kind isn't a substitute for more text of the same kind. The ATT&CK-only run stays the default, and `--cves` is opt-in.
+- **Not tested:** ATT&CK only for 9,000 steps. It had nearly stalled by step 2,750. Whatever it reached, the CVE run with three times the steps still didn't beat the ATT&CK-only run at 2,750, so the answer above stands.
 - **CVE text is narrow.** Most descriptions follow a few patterns ("X in Y before Z allows remote attackers to ... via ..."). On its own held-out 920 descriptions the new run reached 1.72 nats per token, lower than ATT&CK's 2.74, because those patterns are easy to predict.
 
 ## Dead ends and fixes along the way
