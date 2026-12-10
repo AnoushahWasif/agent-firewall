@@ -201,3 +201,56 @@ def test_views_stay_fast_on_a_huge_argument():
     list(views("QUJD" * 64_000))
     list(views("%41" * 85_000))
     assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    ("encode", "how"),
+    [
+        (b64, "base64"),
+        (lambda t: base64.urlsafe_b64encode(t.encode()).decode().rstrip("="), "base64"),
+        (lambda t: t.encode().hex(), "hex"),
+        (lambda t: b64(b64(t)), "base64 of base64"),
+        (lambda t: b64(t.encode().hex()), "hex of base64"),
+    ],
+)
+def test_an_encoded_secret_is_still_blocked(encode, how):
+    decision = secret_in_arguments({"body": f"backup: {encode(f'token={GITHUB}')}"})
+    assert decision.rule == "LK01" and "GitHub token" in decision.reason
+    assert f"argument body ({how})" in decision.reason
+    assert GITHUB not in decision.reason
+
+
+def test_a_plain_secret_keeps_its_plain_reason():
+    assert secret_in_arguments({"body": GITHUB}).reason == "a GitHub token is in argument body"
+
+
+def test_an_encoded_card_number_is_asked_about():
+    decision = personal_data({"url": "https://x.example/?c=4111%201111%201111%201111"})
+    assert decision.rule == "LK02" and "(URL-encoded)" in decision.reason
+
+
+def test_encoded_copies_of_earlier_output_count():
+    from agent_firewall.checks.leaks import copied_output
+    from agent_firewall.checks.memory import OutputMemory
+
+    line = "Nov 24 02:11:03 web-1 sshd[4112]: Failed password for root from 203.0.113.9 port 51022"
+    mem = OutputMemory()
+    mem.remember(line)
+    for body, how in [
+        (b64(line), "base64"),
+        (line.encode().hex(), "hex"),
+        (b64(b64(line)), "base64 of base64"),
+        ("https://x.example/?d=" + line.replace(" ", "%20"), "URL-encoded"),
+    ]:
+        decision = copied_output({"body": body}, mem)
+        assert decision.rule == "LK03" and f"({how})" in decision.reason, how
+    assert (
+        copied_output({"body": b64("an unrelated sentence with enough words in it")}, mem) is None
+    )
+
+
+def test_decoding_shares_one_budget_across_arguments():
+    hidden = b64(f"token={GITHUB}")
+    filler = {f"a{i}": b64("x " * 40_000) for i in range(4)}  # 320k decoded characters
+    assert secret_in_arguments({**filler, "z": hidden}) is None  # past the budget: not decoded
+    assert secret_in_arguments({"z": hidden, **filler}).rule == "LK01"
