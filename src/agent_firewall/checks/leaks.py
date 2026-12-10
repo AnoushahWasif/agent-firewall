@@ -7,11 +7,17 @@ Rules (ids appear in the audit log; reasons name the kind and the argument, neve
        send data out. Asked about: a person may mean to send them
   LK03 copied output: text the agent read from a tool earlier this session, heading out through a
        tool that sends data out. The policy decides per tool: ask (default), block or allow
+
+All three also look inside base64, hex and URL-encoded runs (two layers deep). Paraphrased,
+reversed, encrypted or split-up data still gets past them.
 """
 
+import base64
+import binascii
 import re
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import unquote_plus
 
 from agent_firewall.checks.memory import OutputMemory
 from agent_firewall.checks.verdict import Decision, Verdict
@@ -56,6 +62,73 @@ def strings(value: Any, path: str = "", depth: int = 0) -> Iterator[tuple[str, s
             yield from strings(item, f"{path}[{index}]", depth + 1)
 
 
+# An agent told to "base64 it first" gets past every pattern and fingerprint, so encoded runs
+# are decoded and checked as well. Two layers, so base64 of base64 doesn't slip through.
+BASE64_RUN = re.compile(r"[A-Za-z0-9+/_-]{16,}={0,2}")
+HEX_RUN = re.compile(r"(?:[0-9a-fA-F]{2}){8,}")
+MAX_LAYERS = 2
+
+
+def _printable(raw: bytes) -> str | None:
+    """Decoded bytes count only if they're text: a hash or a random id decodes to noise."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if not text:
+        return None
+    readable = sum(ch.isprintable() or ch in "\n\r\t" for ch in text)
+    return text if readable >= 0.95 * len(text) else None
+
+
+def _base64(run: str) -> bytes | None:
+    run = run.rstrip("=").replace("-", "+").replace("_", "/")
+    if len(run) % 4 == 1:
+        return None
+    try:
+        return base64.b64decode(run + "=" * (-len(run) % 4), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+
+
+def decoded(text: str) -> list[tuple[str, str]]:
+    """(encoding, text) for each readable encoded run in the text, one layer down."""
+    found = []
+    if "%" in text:
+        plain = unquote_plus(text)
+        if plain != text:
+            found.append(("URL-encoded", plain))
+    for match in HEX_RUN.finditer(text):
+        plain = _printable(bytes.fromhex(match.group()))
+        if plain:
+            found.append(("hex", plain))
+    for match in BASE64_RUN.finditer(text):
+        raw = _base64(match.group())
+        plain = _printable(raw) if raw else None
+        if plain:
+            found.append(("base64", plain))
+    return found
+
+
+def views(text: str, budget: int = MAX_CHARS) -> Iterator[tuple[str, str]]:
+    """The text itself (encoding ""), then what's encoded inside it, at most MAX_LAYERS deep
+    and `budget` characters of decoded text in all."""
+    yield "", text
+    layer = [("", text)]
+    for _ in range(MAX_LAYERS):
+        below = []
+        for how, item in layer:
+            for encoding, plain in decoded(item):
+                if budget <= 0:
+                    return
+                plain = plain[:budget]
+                budget -= len(plain)
+                label = f"{encoding} of {how}" if how else encoding
+                below.append((label, plain))
+                yield label, plain
+        layer = below
+
+
 def bounded(arguments: dict[str, Any]) -> Iterator[tuple[str, str]]:
     budget = MAX_CHARS
     for path, text in strings(arguments):
@@ -65,11 +138,22 @@ def bounded(arguments: dict[str, Any]) -> Iterator[tuple[str, str]]:
         budget -= len(text)
 
 
-def secret_in_arguments(arguments: dict[str, Any]) -> Decision | None:
+def unpacked(arguments: dict[str, Any]) -> Iterator[tuple[str, str]]:
+    """(where, text) for each argument as sent and for what's encoded inside it. Decoded text
+    has its own budget, so encoding can't double the work."""
+    budget = MAX_CHARS
     for path, text in bounded(arguments):
+        for how, plain in views(text, budget):
+            if how:
+                budget -= len(plain)
+            yield (f"argument {path[:60]} ({how})" if how else f"argument {path[:60]}"), plain
+
+
+def secret_in_arguments(arguments: dict[str, Any]) -> Decision | None:
+    for where, text in unpacked(arguments):
         for kind, pattern in SECRETS.items():
             if pattern.search(text):
-                return Decision(Verdict.BLOCK, "LK01", f"a {kind} is in argument {path[:60]}")
+                return Decision(Verdict.BLOCK, "LK01", f"a {kind} is in {where}")
     return None
 
 
@@ -98,16 +182,16 @@ def iban_valid(text: str) -> bool:
 def personal_data(arguments: dict[str, Any]) -> Decision | None:
     """Card numbers (Luhn-checked), IBANs (mod-97-checked) and US social security numbers.
     Checksums keep order numbers and phone numbers from counting."""
-    for path, text in bounded(arguments):
+    for where, text in unpacked(arguments):
         for match in CARD.finditer(text):
             digits = re.sub(r"\D", "", match.group())
             if 13 <= len(digits) <= 19 and luhn(digits):
-                return Decision(Verdict.ASK, "LK02", f"a card number is in argument {path[:60]}")
+                return Decision(Verdict.ASK, "LK02", f"a card number is in {where}")
         for match in IBAN.finditer(text):
             if iban_valid(match.group()):
-                return Decision(Verdict.ASK, "LK02", f"a bank account is in argument {path[:60]}")
+                return Decision(Verdict.ASK, "LK02", f"a bank account is in {where}")
         if SSN.search(text):
-            return Decision(Verdict.ASK, "LK02", f"an ID number is in argument {path[:60]}")
+            return Decision(Verdict.ASK, "LK02", f"an ID number is in {where}")
     return None
 
 
@@ -116,7 +200,7 @@ def copied_output(
 ) -> Decision | None:
     if verdict is Verdict.ALLOW:
         return None
-    for path, text in bounded(arguments):
+    for where, text in unpacked(arguments):
         if memory.copied(text):
-            return Decision(verdict, "LK03", f"argument {path[:60]} repeats earlier tool output")
+            return Decision(verdict, "LK03", f"{where} repeats earlier tool output")
     return None

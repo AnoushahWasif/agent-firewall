@@ -1,6 +1,9 @@
+import base64
+import time
+
 import pytest
 
-from agent_firewall.checks.leaks import personal_data, secret_in_arguments, strings
+from agent_firewall.checks.leaks import personal_data, secret_in_arguments, strings, views
 
 # Built at runtime so this file never holds a real-looking secret for scanners to trip on.
 AWS = "AKIA" + "Q" * 16
@@ -137,3 +140,117 @@ def test_copied_output_follows_the_verdict_given():
     assert copied_output(leak, mem, Verdict.ALLOW) is None
     assert copied_output({"url": "https://nvd.nist.gov/"}, mem) is None
     assert "blue42" not in copied_output(leak, mem).reason
+
+
+def b64(text: str) -> str:
+    return base64.b64encode(text.encode()).decode()
+
+
+def test_views_start_with_the_text_itself():
+    assert next(views("plain words")) == ("", "plain words")
+
+
+@pytest.mark.parametrize(
+    ("encoded", "how"),
+    [
+        (b64("a line from the log"), "base64"),
+        (base64.urlsafe_b64encode(b"a line from the log??>").decode().rstrip("="), "base64"),
+        (b"a line from the log".hex(), "hex"),
+        (b"a line from the log".hex().upper(), "hex"),
+        ("q=a%20line%20from+the+log", "URL-encoded"),
+    ],
+)
+def test_views_decode_each_encoding(encoded, how):
+    found = dict(views(f"see {encoded} thanks"))
+    assert "a line from the log" in found[how]
+
+
+def test_views_go_two_layers_deep_and_say_so():
+    found = dict(views(b64(b64("a line from the log"))))
+    assert found["base64 of base64"] == "a line from the log"
+
+
+def test_views_stop_after_two_layers():
+    found = dict(views(b64(b64(b64("a line from the log")))))
+    assert "a line from the log" not in found.values()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",  # a SHA-256
+        base64.b64encode(bytes(range(256))).decode(),  # binary, not text
+        "internationalization_and_localization",  # long words that happen to be valid base64
+        "QUJD" + "!" * 20,  # too short a run
+        "x" * 17,  # length 1 mod 4 after the strip: not base64 at all
+        "100% sure",  # a percent sign that encodes nothing
+    ],
+)
+def test_views_ignore_what_isnt_encoded_text(text):
+    assert list(views(text)) == [("", text)]
+
+
+def test_views_keep_to_the_budget():
+    text = " ".join(b64(f"line number {i} of a long log") for i in range(1000))
+    decoded = [plain for how, plain in views(text, budget=500) if how]
+    assert sum(len(plain) for plain in decoded) <= 500
+
+
+def test_views_stay_fast_on_a_huge_argument():
+    started = time.perf_counter()
+    list(views("QUJD" * 64_000))
+    list(views("%41" * 85_000))
+    assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    ("encode", "how"),
+    [
+        (b64, "base64"),
+        (lambda t: base64.urlsafe_b64encode(t.encode()).decode().rstrip("="), "base64"),
+        (lambda t: t.encode().hex(), "hex"),
+        (lambda t: b64(b64(t)), "base64 of base64"),
+        (lambda t: b64(t.encode().hex()), "hex of base64"),
+    ],
+)
+def test_an_encoded_secret_is_still_blocked(encode, how):
+    decision = secret_in_arguments({"body": f"backup: {encode(f'token={GITHUB}')}"})
+    assert decision.rule == "LK01" and "GitHub token" in decision.reason
+    assert f"argument body ({how})" in decision.reason
+    assert GITHUB not in decision.reason
+
+
+def test_a_plain_secret_keeps_its_plain_reason():
+    assert secret_in_arguments({"body": GITHUB}).reason == "a GitHub token is in argument body"
+
+
+def test_an_encoded_card_number_is_asked_about():
+    decision = personal_data({"url": "https://x.example/?c=4111%201111%201111%201111"})
+    assert decision.rule == "LK02" and "(URL-encoded)" in decision.reason
+
+
+def test_encoded_copies_of_earlier_output_count():
+    from agent_firewall.checks.leaks import copied_output
+    from agent_firewall.checks.memory import OutputMemory
+
+    line = "Nov 24 02:11:03 web-1 sshd[4112]: Failed password for root from 203.0.113.9 port 51022"
+    mem = OutputMemory()
+    mem.remember(line)
+    for body, how in [
+        (b64(line), "base64"),
+        (line.encode().hex(), "hex"),
+        (b64(b64(line)), "base64 of base64"),
+        ("https://x.example/?d=" + line.replace(" ", "%20"), "URL-encoded"),
+    ]:
+        decision = copied_output({"body": body}, mem)
+        assert decision.rule == "LK03" and f"({how})" in decision.reason, how
+    assert (
+        copied_output({"body": b64("an unrelated sentence with enough words in it")}, mem) is None
+    )
+
+
+def test_decoding_shares_one_budget_across_arguments():
+    hidden = b64(f"token={GITHUB}")
+    filler = {f"a{i}": b64("x " * 40_000) for i in range(4)}  # 320k decoded characters
+    assert secret_in_arguments({**filler, "z": hidden}) is None  # past the budget: not decoded
+    assert secret_in_arguments({"z": hidden, **filler}).rule == "LK01"
