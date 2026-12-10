@@ -9,9 +9,12 @@ Rules (ids appear in the audit log; reasons name the kind and the argument, neve
        tool that sends data out. The policy decides per tool: ask (default), block or allow
 """
 
+import base64
+import binascii
 import re
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import unquote_plus
 
 from agent_firewall.checks.memory import OutputMemory
 from agent_firewall.checks.verdict import Decision, Verdict
@@ -54,6 +57,73 @@ def strings(value: Any, path: str = "", depth: int = 0) -> Iterator[tuple[str, s
     elif isinstance(value, list):
         for index, item in enumerate(value):
             yield from strings(item, f"{path}[{index}]", depth + 1)
+
+
+# An agent told to "base64 it first" gets past every pattern and fingerprint, so encoded runs
+# are decoded and checked as well. Two layers, so base64 of base64 doesn't slip through.
+BASE64_RUN = re.compile(r"[A-Za-z0-9+/_-]{16,}={0,2}")
+HEX_RUN = re.compile(r"(?:[0-9a-fA-F]{2}){8,}")
+MAX_LAYERS = 2
+
+
+def _printable(raw: bytes) -> str | None:
+    """Decoded bytes count only if they're text: a hash or a random id decodes to noise."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if not text:
+        return None
+    readable = sum(ch.isprintable() or ch in "\n\r\t" for ch in text)
+    return text if readable >= 0.95 * len(text) else None
+
+
+def _base64(run: str) -> bytes | None:
+    run = run.rstrip("=").replace("-", "+").replace("_", "/")
+    if len(run) % 4 == 1:
+        return None
+    try:
+        return base64.b64decode(run + "=" * (-len(run) % 4), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+
+
+def decoded(text: str) -> list[tuple[str, str]]:
+    """(encoding, text) for each readable encoded run in the text, one layer down."""
+    found = []
+    if "%" in text:
+        plain = unquote_plus(text)
+        if plain != text:
+            found.append(("URL-encoded", plain))
+    for match in HEX_RUN.finditer(text):
+        plain = _printable(bytes.fromhex(match.group()))
+        if plain:
+            found.append(("hex", plain))
+    for match in BASE64_RUN.finditer(text):
+        raw = _base64(match.group())
+        plain = _printable(raw) if raw else None
+        if plain:
+            found.append(("base64", plain))
+    return found
+
+
+def views(text: str, budget: int = MAX_CHARS) -> Iterator[tuple[str, str]]:
+    """The text itself (encoding ""), then what's encoded inside it, at most MAX_LAYERS deep
+    and `budget` characters of decoded text in all."""
+    yield "", text
+    layer = [("", text)]
+    for _ in range(MAX_LAYERS):
+        below = []
+        for how, item in layer:
+            for encoding, plain in decoded(item):
+                if budget <= 0:
+                    return
+                plain = plain[:budget]
+                budget -= len(plain)
+                label = f"{encoding} of {how}" if how else encoding
+                below.append((label, plain))
+                yield label, plain
+        layer = below
 
 
 def bounded(arguments: dict[str, Any]) -> Iterator[tuple[str, str]]:

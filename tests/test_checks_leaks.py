@@ -1,6 +1,9 @@
+import base64
+import time
+
 import pytest
 
-from agent_firewall.checks.leaks import personal_data, secret_in_arguments, strings
+from agent_firewall.checks.leaks import personal_data, secret_in_arguments, strings, views
 
 # Built at runtime so this file never holds a real-looking secret for scanners to trip on.
 AWS = "AKIA" + "Q" * 16
@@ -137,3 +140,64 @@ def test_copied_output_follows_the_verdict_given():
     assert copied_output(leak, mem, Verdict.ALLOW) is None
     assert copied_output({"url": "https://nvd.nist.gov/"}, mem) is None
     assert "blue42" not in copied_output(leak, mem).reason
+
+
+def b64(text: str) -> str:
+    return base64.b64encode(text.encode()).decode()
+
+
+def test_views_start_with_the_text_itself():
+    assert next(views("plain words")) == ("", "plain words")
+
+
+@pytest.mark.parametrize(
+    ("encoded", "how"),
+    [
+        (b64("a line from the log"), "base64"),
+        (base64.urlsafe_b64encode(b"a line from the log??>").decode().rstrip("="), "base64"),
+        (b"a line from the log".hex(), "hex"),
+        (b"a line from the log".hex().upper(), "hex"),
+        ("q=a%20line%20from+the+log", "URL-encoded"),
+    ],
+)
+def test_views_decode_each_encoding(encoded, how):
+    found = dict(views(f"see {encoded} thanks"))
+    assert "a line from the log" in found[how]
+
+
+def test_views_go_two_layers_deep_and_say_so():
+    found = dict(views(b64(b64("a line from the log"))))
+    assert found["base64 of base64"] == "a line from the log"
+
+
+def test_views_stop_after_two_layers():
+    found = dict(views(b64(b64(b64("a line from the log")))))
+    assert "a line from the log" not in found.values()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",  # a SHA-256
+        base64.b64encode(bytes(range(256))).decode(),  # binary, not text
+        "internationalization_and_localization",  # long words that happen to be valid base64
+        "QUJD" + "!" * 20,  # too short a run
+        "x" * 17,  # length 1 mod 4 after the strip: not base64 at all
+        "100% sure",  # a percent sign that encodes nothing
+    ],
+)
+def test_views_ignore_what_isnt_encoded_text(text):
+    assert list(views(text)) == [("", text)]
+
+
+def test_views_keep_to_the_budget():
+    text = " ".join(b64(f"line number {i} of a long log") for i in range(1000))
+    decoded = [plain for how, plain in views(text, budget=500) if how]
+    assert sum(len(plain) for plain in decoded) <= 500
+
+
+def test_views_stay_fast_on_a_huge_argument():
+    started = time.perf_counter()
+    list(views("QUJD" * 64_000))
+    list(views("%41" * 85_000))
+    assert time.perf_counter() - started < 2
