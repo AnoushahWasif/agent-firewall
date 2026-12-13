@@ -117,6 +117,47 @@ def test_lookalikes_do_not_count(value):
     assert personal_data({"body": value}) is None
 
 
+SHA256_WITH_CARD_RUN = "deadbeef4111111111111111cafebabe" + "0d" * 16
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        f"sha256 {SHA256_WITH_CARD_RUN}",
+        f"commit {SHA256_WITH_CARD_RUN[:40]} fixes the login bug",
+        f"request-id: {SHA256_WITH_CARD_RUN.upper()}",
+    ],
+)
+def test_a_card_shaped_run_inside_a_long_hex_value_does_not_count(value):
+    assert personal_data({"body": value}) is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "x4111111111111111x",  # glued to letters that aren't hex
+        "ab4111111111111111cd",  # a short hex token: too short to be a hash
+        "card:4111111111111111",
+        f"zz{SHA256_WITH_CARD_RUN}",  # not hex all the way through
+        f"{SHA256_WITH_CARD_RUN} and card 4111 1111 1111 1111",
+    ],
+)
+def test_cards_next_to_letters_still_count(value):
+    decision = personal_data({"body": value})
+    assert decision is not None and "card number" in decision.reason
+
+
+def test_long_hex_like_input_stays_fast_and_fails_toward_asking():
+    import time
+
+    attack = "4111111111111112a" * 15_000  # many card-shaped runs in one huge token
+    start = time.perf_counter()
+    personal_data({"body": attack})
+    assert time.perf_counter() - start < 1.0
+    # Hex all the way through but far longer than any hash: the card still counts.
+    assert personal_data({"body": "ab" * 200 + "4111111111111111" + "cd" * 200}) is not None
+
+
 @pytest.mark.parametrize("attack", ["1 " * 128_000, "GB12 " * 50_000, "123-45-" * 36_000])
 def test_personal_data_patterns_are_fast_on_hostile_input(attack):
     import time
