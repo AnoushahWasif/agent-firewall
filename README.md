@@ -222,7 +222,7 @@ A model whose files don't match the pin stops the firewall rather than loading.
 - **No run with a real model yet.** A real LLM agent through the firewall (Ollama, locally) is still to come.
 - **Only MCP traffic is seen.** An agent's built-in tools (a shell, a browser) don't go through the firewall.
 - **It trusts its own machine.** Anyone who can write the policy, the approvals folder or both the audit log and its saved head can get past it. The tool servers themselves aren't sandboxed.
-- **Leak checks see copies, not meaning.** Decoding catches base64, hex and URL-encoding, but a secret that's paraphrased, reversed, ROT13'd, encrypted or sent a piece per call still gets out. Plain hex can also trip the card-number check, since its digit runs sometimes pass the checksum.
+- **Leak checks see copies, not meaning.** Decoding catches base64, hex and URL-encoding, but a secret that's paraphrased, reversed, ROT13'd, encrypted or sent a piece per call still gets out. A card number glued into a long hex-looking string (24 or more characters of 0-9 and a-f) is let through, since that's what hashes and commit ids look like.
 - **Copied-output detection blocks some honest work.** An email that quotes log lines verbatim waits for a person (1 of 20 normal tasks).
 - **One agent, not a service.** Over HTTP every client shares one token, one set of pins and one rate limit. The 2026-07-28 MCP protocol has no sessions, so their audit lines can't be told apart.
 - **Single process, file-based state.** Fine for a laptop or one container; not built to scale out.
