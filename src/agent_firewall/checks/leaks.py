@@ -179,12 +179,36 @@ def iban_valid(text: str) -> bool:
     return int(number) % 97 == 1
 
 
+ALNUM = re.compile(r"[0-9A-Za-z]")
+ALNUM_RUN = re.compile(r"[0-9A-Za-z]*")
+ALNUM_TAIL = re.compile(r"[0-9A-Za-z]*\Z")
+HEX_TOKEN = re.compile(r"[0-9a-fA-F]*[a-fA-F][0-9a-fA-F]*")
+# Hashes and ids are 32, 40 or 64 hex characters. A card glued to a few letters is shorter.
+MIN_HEX_TOKEN = 24
+# Looking further than this would make a huge token quadratic. Past it, the card counts.
+MAX_HEX_SCAN = 128
+
+
+def _inside_hex_value(text: str, start: int, end: int) -> bool:
+    """A digit run in the middle of a SHA-256 or a commit id passes Luhn about 1 time in 10."""
+    lo, hi = max(0, start - MAX_HEX_SCAN), min(len(text), end + MAX_HEX_SCAN)
+    start = ALNUM_TAIL.search(text, lo, start).start()
+    end = ALNUM_RUN.match(text, end, hi).end()
+    if (start == lo and lo > 0 and ALNUM.match(text, lo - 1)) or (
+        end == hi and hi < len(text) and ALNUM.match(text, hi)
+    ):
+        return False  # longer than any hash or id
+    return end - start >= MIN_HEX_TOKEN and HEX_TOKEN.fullmatch(text, start, end) is not None
+
+
 def personal_data(arguments: dict[str, Any]) -> Decision | None:
     """Card numbers (Luhn-checked), IBANs (mod-97-checked) and US social security numbers.
     Checksums keep order numbers and phone numbers from counting."""
     for where, text in unpacked(arguments):
         for match in CARD.finditer(text):
             digits = re.sub(r"\D", "", match.group())
+            if _inside_hex_value(text, match.start(), match.end()):
+                continue
             if 13 <= len(digits) <= 19 and luhn(digits):
                 return Decision(Verdict.ASK, "LK02", f"a card number is in {where}")
         for match in IBAN.finditer(text):
