@@ -210,12 +210,26 @@ def test_connections_past_the_cap_are_turned_away(shared):
     with running(build_firewall([Upstream("files", files.build_server(shared))]), limit=3) as port:
         url = f"http://127.0.0.1:{port}/mcp"
         idle = [socket.create_connection(("127.0.0.1", port)) for _ in range(2)]
+
+        def settles_on(status: int) -> bool:
+            # The server notices new and closed sockets on its own schedule, so poll. When it
+            # turns a connection away, uvicorn writes 503 and closes; on Windows the close can
+            # reset the socket before the answer is read. That is still turned away, never a 200.
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                try:
+                    got = httpx2.post(url, json=INIT, headers=headers(), timeout=10).status_code
+                except (httpx2.ReadError, httpx2.RemoteProtocolError):
+                    got = 503
+                if got == status:
+                    return True
+                time.sleep(0.05)
+            return False
+
         try:
-            time.sleep(0.2)  # let the server register them
-            assert httpx2.post(url, json=INIT, headers=headers(), timeout=10).status_code == 503
+            assert settles_on(503)
             idle.pop().close()
-            time.sleep(0.2)
-            assert httpx2.post(url, json=INIT, headers=headers(), timeout=10).status_code == 200
+            assert settles_on(200)
         finally:
             for conn in idle:
                 conn.close()
