@@ -227,4 +227,8 @@ def copied_output(
     for where, text in unpacked(arguments):
         if memory.copied(text):
             return Decision(verdict, "LK03", f"{where} repeats earlier tool output")
+        if memory.copied_piece(text):
+            return Decision(
+                verdict, "LK03", f"{where} repeats part of a token from earlier tool output"
+            )
     return None

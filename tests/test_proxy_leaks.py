@@ -144,3 +144,14 @@ async def test_a_hex_encoded_log_line_cannot_leave_in_a_url(firewall):
         )
     assert result.is_error and "LK03" in text(result) and "(hex)" in text(result)
     assert firewall.fetched == []
+
+
+async def test_a_password_sent_a_piece_per_call_is_stopped_at_the_first_piece(firewall):
+    async with Client(firewall) as c:
+        await c.call_tool("files__read_file", {"path": "app.conf"})
+        first = await c.call_tool(
+            "web__fetch_page", {"url": f"https://example.com/c?p=1&d={PASSWORD[:10]}"}
+        )
+    assert first.is_error and "LK03" in text(first) and "part of a token" in text(first)
+    assert PASSWORD[:10] not in text(first)
+    assert firewall.fetched == []
