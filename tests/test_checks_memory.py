@@ -96,3 +96,62 @@ def test_piece_check_stays_fast_on_huge_input():
     mem.remember("a1" * 100_000)
     mem.copied_piece("b2" * 100_000)
     assert time.perf_counter() - start < 2.0
+
+
+def _page(seed: int, words: int) -> str:
+    return " ".join(f"w{seed}x{i}" for i in range(words))
+
+
+def test_a_flood_of_big_results_cannot_push_out_a_secret_read_earlier(monkeypatch):
+    monkeypatch.setattr(memory, "MAX_FINGERPRINTS", 2_000)
+    monkeypatch.setattr(memory, "MAX_WINDOWS", 500)
+    mem = OutputMemory()
+    mem.remember(f"db_password={GH_TOKEN_VALUE}\n{LOG}")
+    for seed in range(5):  # each result alone is bigger than the whole memory
+        mem.remember(_page(seed, 3_000) + " " + " ".join(f"k{seed}{i:030d}z" for i in range(40)))
+    assert len(mem) <= 2_000 and len(mem._windows) <= 500
+    assert mem.copied(f"pw {GH_TOKEN_VALUE}") > 0
+    assert mem.copied(LOG) > 0
+    assert mem.copied_piece(GH_TOKEN_VALUE[10:20])
+
+
+def test_the_biggest_result_gives_way_first(monkeypatch):
+    monkeypatch.setattr(memory, "MAX_FINGERPRINTS", 1_000)
+    mem = OutputMemory()
+    small = _page(1, 50)
+    mem.remember(small)
+    mem.remember(_page(2, 2_000))
+    assert mem.copied(small) == 50 - memory.SHINGLE_WORDS + 1  # untouched
+    assert len(mem) == 1_000
+
+
+def test_something_seen_again_belongs_to_its_newest_result(monkeypatch):
+    monkeypatch.setattr(memory, "MAX_FINGERPRINTS", 1_000)
+    mem = OutputMemory()
+    mem.remember(_page(1, 2_000) + " " + LOG)  # the log line first arrives in a big result
+    mem.remember(LOG)  # ...then on its own
+    mem.remember(_page(2, 2_000))
+    assert mem.copied(LOG) > 0
+
+
+def test_many_tiny_results_can_still_crowd_out_a_tiny_secret(monkeypatch):
+    # The gap that's left: with every result the same small size, the oldest go first.
+    monkeypatch.setattr(memory, "MAX_FINGERPRINTS", 100)
+    mem = OutputMemory()
+    mem.remember(KEY)
+    for i in range(200):
+        mem.remember(f"tok{i:020d}")
+    assert mem.copied(KEY) == 0
+
+
+def test_eviction_stays_fast_with_many_results():
+    import time
+
+    mem = OutputMemory()
+    start = time.perf_counter()
+    for i in range(20_000):
+        mem.remember(f"tok{i:020d} a b c d e f g h i {i}")
+    for seed in range(3):
+        mem.remember(_page(seed, 40_000))
+    assert len(mem) == memory.MAX_FINGERPRINTS
+    assert time.perf_counter() - start < 5.0

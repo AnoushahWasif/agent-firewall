@@ -10,14 +10,17 @@ from a file put into an email. Two kinds of fingerprint:
   piece per call is still recognised. Pieces under 10 characters aren't.
 
 The hash key is random per session, so the memory can't be checked against a list of guesses
-afterwards. It holds at most MAX_FINGERPRINTS fingerprints and MAX_WINDOWS pieces, oldest
-dropped first, kept apart so a file full of hashes can't push out the shingles.
+afterwards. It holds at most MAX_FINGERPRINTS fingerprints and MAX_WINDOWS pieces, kept apart
+so a file full of hashes can't push out the shingles. When full, the tool result holding the
+most loses its oldest first, so a flood of big pages trims itself, not the small file read
+before it.
 """
 
 import hashlib
 import os
 import re
 from collections import OrderedDict
+from collections.abc import Callable, Iterable, Iterator
 
 SHINGLE_WORDS = 8
 # "=" and "/" split tokens, so KEY=value in a file and ?k=value in a URL give the same token.
@@ -45,11 +48,60 @@ def _windows(token: str):
             yield token[i:j]
 
 
+class _Store:
+    """Fingerprints grouped by the tool result they came from."""
+
+    def __init__(self, limit: Callable[[], int]) -> None:
+        self._limit = limit
+        self._owner: dict[bytes, int] = {}
+        self._groups: dict[int, OrderedDict[bytes, None]] = {}
+        self._next = 0
+
+    def __len__(self) -> int:
+        return len(self._owner)
+
+    def __iter__(self) -> Iterator[bytes]:
+        return iter(self._owner)
+
+    def __contains__(self, fingerprint: object) -> bool:
+        return fingerprint in self._owner
+
+    def add(self, fingerprints: Iterable[bytes]) -> None:
+        """One tool result's fingerprints. One seen before now belongs to this result."""
+        group: OrderedDict[bytes, None] = OrderedDict()
+        gid = self._next
+        self._next += 1
+        for f in fingerprints:
+            old = self._owner.get(f)
+            if old is not None and old != gid:
+                del self._groups[old][f]
+                if not self._groups[old]:
+                    del self._groups[old]
+            self._owner[f] = gid
+            group[f] = None
+        if group:
+            self._groups[gid] = group
+        self._evict()
+
+    def _evict(self) -> None:
+        excess = len(self._owner) - self._limit()
+        while excess > 0:
+            biggest = max(self._groups, key=lambda g: len(self._groups[g]))
+            group = self._groups[biggest]
+            for _ in range(min(excess, len(group))):
+                f, _ = group.popitem(last=False)
+                del self._owner[f]
+                excess -= 1
+            if not group:
+                del self._groups[biggest]
+
+
 class OutputMemory:
     def __init__(self) -> None:
         self._key = os.urandom(16)
-        self._seen: OrderedDict[bytes, None] = OrderedDict()
-        self._windows: OrderedDict[bytes, None] = OrderedDict()
+        # Read at eviction time, so a test can lower them.
+        self._seen = _Store(lambda: MAX_FINGERPRINTS)
+        self._windows = _Store(lambda: MAX_WINDOWS)
 
     def __len__(self) -> int:
         return len(self._seen)
@@ -72,20 +124,14 @@ class OutputMemory:
         return prints
 
     def remember(self, text: str) -> None:
-        for fingerprint in self._fingerprints(text):
-            self._seen[fingerprint] = None
-            self._seen.move_to_end(fingerprint)
-        while len(self._seen) > MAX_FINGERPRINTS:
-            self._seen.popitem(last=False)
+        self._seen.add(self._fingerprints(text))
         low, high = PIECE_TOKEN
-        for token in RARE_TOKEN.findall(text[:MAX_TEXT_CHARS]):
-            if low <= len(token) <= high:
-                for piece in _windows(token):
-                    window = self._hash("w:" + piece)
-                    self._windows[window] = None
-                    self._windows.move_to_end(window)
-        while len(self._windows) > MAX_WINDOWS:
-            self._windows.popitem(last=False)
+        self._windows.add(
+            self._hash("w:" + piece)
+            for token in RARE_TOKEN.findall(text[:MAX_TEXT_CHARS])
+            if low <= len(token) <= high
+            for piece in _windows(token)
+        )
 
     def copied(self, text: str) -> int:
         """How many of this text's fingerprints were seen in earlier tool output."""
