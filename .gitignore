@@ -26,3 +26,6 @@ audit*.head
 .idea/
 pins.json
 approvals/
+
+# Semgrep output written by CI
+semgrep.sarif

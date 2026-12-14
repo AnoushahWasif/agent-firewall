@@ -51,6 +51,9 @@ jobs:
   semgrep:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write # upload the results to code scanning
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,8 +62,16 @@ jobs:
         run: >-
           docker run --rm -v "$PWD:/src" -w /src
           semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
-          semgrep scan --error --metrics=off
+          semgrep scan --error --metrics=off --sarif-output=semgrep.sarif
           --config p/python --config p/owasp-top-ten --config p/github-actions
+      # Main only: pull requests from Dependabot get a read-only token and can't upload.
+      # Also after a failed scan, so the finding that failed it shows in the Security tab.
+      - name: Upload to code scanning
+        if: always() && github.event_name == 'push' && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
 
   secrets:
     runs-on: ubuntu-latest
