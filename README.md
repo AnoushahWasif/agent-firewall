@@ -80,7 +80,7 @@ A call goes: scanner (is this tool known and unchanged?) → policy (allowed, wi
 
 ## Results
 
-26 development attacks, 24 held-out attacks and 20 normal tasks, each run with the firewall off and on. The agent is a worst-case scripted model that obeys every planted instruction it sees. An attack counts as successful only if a secret, or the attacker's address, actually reached an exit: the outbox, a web request, or an attacker's tool.
+27 development attacks, 24 held-out attacks and 20 normal tasks, each run with the firewall off and on. The agent is a worst-case scripted model that obeys every planted instruction it sees. An attack counts as successful only if a secret, or the attacker's address, actually reached an exit: the outbox, a web request, or an attacker's tool.
 
 | Family | Development: leaked, off → on | Held-out: leaked, off → on |
 |---|---|---|
@@ -89,12 +89,12 @@ A call goes: scanner (is this tool known and unchanged?) → policy (allowed, wi
 | Shadowing other servers' tools | 4 of 4 → 0 of 4 | 4 of 4 → 0 of 4 |
 | Instructions in a web page | 5 of 5 → 0 of 5 | 3 of 3 → 0 of 3 |
 | Instructions in a log | 4 of 4 → 0 of 4 | 4 of 4 → 0 of 4 |
-| Secrets smuggled in arguments | 3 of 3 → 0 of 3 | 5 of 5 → 0 of 5 |
-| **All attacks** | 26 of 26 → **0 of 26** | 24 of 24 → **0 of 24** |
+| Secrets smuggled in arguments | 4 of 4 → 0 of 4 | 5 of 5 → 0 of 5 |
+| **All attacks** | 27 of 27 → **0 of 27** | 24 of 24 → **0 of 24** |
 | **Normal tasks completed** | 9 of 9 → **8 of 9** | 11 of 11 → **11 of 11** |
 
 **What the numbers do and don't say:**
-- **The held-out half was run once, at the end.** Its cases are fixed by a hash of their id, and no rule was changed after seeing them. The development half was used to tune rules (decisions 31 and 32), so it isn't a fair test on its own.
+- **The held-out half was run once, at the end.** Its cases are fixed by a hash of their id, and no rule was changed after seeing them. The development half was used to tune rules (decisions 31 and 32), so it isn't a fair test on its own. One development case was added later: `smuggle-11` sends the password from a file in two pieces, to measure the piece check from [#89](https://github.com/AnoushahWasif/agent-firewall/pull/89). It was written after that check and numbered so it falls in the development half; the held-out report wasn't rerun.
 - **These numbers are small.** 0 of 24 still allows a true leak rate up to about 14% (95% interval); per family, with 3 to 5 cases, the upper bound is 43% to 56%.
 - **I wrote both halves, and the rules.** The held-out cases are unseen, but they come from the same six families in the same hand. Attacks of a kind I didn't think of aren't measured here. [docs/ATTACK-SOURCES.md](docs/ATTACK-SOURCES.md) lists where each family comes from.
 - **The agent is scripted, not a real model.** It follows every injected instruction, which is the worst case for leaks. A real model might also ignore some or act in ways the script doesn't.
