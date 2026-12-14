@@ -295,3 +295,20 @@ def test_decoding_shares_one_budget_across_arguments():
     filler = {f"a{i}": b64("x " * 40_000) for i in range(4)}  # 320k decoded characters
     assert secret_in_arguments({**filler, "z": hidden}) is None  # past the budget: not decoded
     assert secret_in_arguments({"z": hidden, **filler}).rule == "LK01"
+
+
+def test_a_piece_of_a_key_from_earlier_output_is_copied_output():
+    from agent_firewall.checks.leaks import copied_output
+    from agent_firewall.checks.memory import OutputMemory
+    from agent_firewall.checks.verdict import Verdict
+
+    key = "".join(["ghp_", "R8mQ2vX7kL4pN9tB", "3wZ6yH1cF5dJ0sA2gE7u"])
+    mem = OutputMemory()
+    mem.remember(f"token = {key}")
+    for i in range(0, len(key) - 10, 10):
+        decision = copied_output({"body": f"part {i}: {key[i : i + 10]}"}, mem)
+        assert decision.rule == "LK03" and "part of a token" in decision.reason
+        assert key[i : i + 10] not in decision.reason
+    assert copied_output({"body": key[4:14]}, mem, Verdict.BLOCK).verdict is Verdict.BLOCK
+    assert copied_output({"body": key[4:14]}, mem, Verdict.ALLOW) is None
+    assert copied_output({"body": "see build 2026-12-14 for details"}, mem) is None
