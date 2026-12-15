@@ -3,7 +3,7 @@ import sys
 import pytest
 
 from agent_firewall.checks.verdict import Decision, Verdict
-from agent_firewall.config import ConfigError, load
+from agent_firewall.config import ConfigError, client_tokens, load, settings
 
 
 def write(tmp_path, text, policy=True):
@@ -156,3 +156,69 @@ def test_a_log_that_lost_its_saved_head_stops_the_firewall(tmp_path):
     (tmp_path / "audit.jsonl").write_text("")
     with pytest.raises(ConfigError, match="doesn't hold the head"):
         load(write(tmp_path, text))
+
+
+CLIENTS = """
+[servers.files]
+command = "x"
+
+[clients.ide]
+token_env = "FW_TEST_IDE"
+
+[clients.cli]
+token_env = "FW_TEST_CLI"
+"""
+
+
+def test_each_client_gets_its_token_from_its_own_variable(tmp_path, monkeypatch):
+    monkeypatch.setenv("FW_TEST_IDE", "i" * 32)
+    monkeypatch.setenv("FW_TEST_CLI", "c" * 40)
+    tokens = client_tokens(settings(write(tmp_path, CLIENTS))[0].clients)
+    assert tokens == {"ide": "i" * 32, "cli": "c" * 40}
+
+
+def test_client_tokens_arent_needed_to_run_over_stdio(tmp_path, monkeypatch):
+    monkeypatch.delenv("FW_TEST_IDE", raising=False)
+    monkeypatch.delenv("FW_TEST_CLI", raising=False)
+    assert load(write(tmp_path, CLIENTS)).upstreams
+
+
+def test_no_clients_means_none(tmp_path):
+    config = settings(write(tmp_path, '[servers.files]\ncommand = "x"'))[0]
+    assert client_tokens(config.clients) == {}
+
+
+@pytest.mark.parametrize(
+    ("ide", "cli", "message"),
+    [
+        (None, "c" * 32, "FW_TEST_IDE isn't set"),
+        ("", "c" * 32, "FW_TEST_IDE isn't set"),
+        ("password", "c" * 32, "at least 32"),
+        ("s" * 32, "s" * 32, "same token"),
+    ],
+)
+def test_client_tokens_must_be_set_long_and_different(tmp_path, monkeypatch, ide, cli, message):
+    monkeypatch.delenv("FW_TEST_IDE", raising=False)
+    if ide is not None:
+        monkeypatch.setenv("FW_TEST_IDE", ide)
+    monkeypatch.setenv("FW_TEST_CLI", cli)
+    with pytest.raises(ConfigError, match=message):
+        client_tokens(settings(write(tmp_path, CLIENTS))[0].clients)
+
+
+@pytest.mark.parametrize(
+    ("clients", "message"),
+    [
+        ('[clients.IDE]\ntoken_env = "A"', "lower-case"),
+        ('[clients."my ide"]\ntoken_env = "A"', "lower-case"),
+        (f'[clients.{"a" * 33}]\ntoken_env = "A"', "lower-case"),
+        ('[clients.a]\ntoken_env = "A"\n[clients.b]\ntoken_env = "A"', "share a token_env"),
+        ('[clients.a]\ntoken_env = "not a name"', "pattern"),
+        ("[clients.a]", "Field required"),
+        ('[clients.a]\ntoken_env = "A"\ntoken = "x"', "not permitted"),
+        ("".join(f'[clients.c{i}]\ntoken_env = "T{i}"\n' for i in range(17)), "at most 16"),
+    ],
+)
+def test_bad_client_entries_say_what_is_wrong(tmp_path, clients, message):
+    with pytest.raises(ConfigError, match=message):
+        load(write(tmp_path, '[servers.files]\ncommand = "x"\n' + clients))

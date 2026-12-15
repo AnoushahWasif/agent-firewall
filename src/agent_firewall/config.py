@@ -20,6 +20,9 @@
     url = "https://tickets.example.com/mcp"
     token_env = "TICKETS_TOKEN"   # sent as a bearer token; the secret stays out of this file
 
+    [clients.ide]                 # optional, for --http: each agent gets its own token
+    token_env = "FIREWALL_TOKEN_IDE"
+
 Tool servers start in the config file's folder. They get a minimal environment (PATH, TEMP and
 the like, from the MCP SDK) plus only the variables listed under `env`, so secrets in the
 firewall's own environment never reach them.
@@ -29,6 +32,7 @@ calls and their results unencrypted across a network.
 """
 
 import os
+import re
 import sys
 import tomllib
 from dataclasses import dataclass
@@ -49,6 +53,9 @@ from agent_firewall.proxy.naming import check_server_name
 from agent_firewall.proxy.server import Upstream
 
 MAX_SERVERS = 20
+MAX_CLIENTS = 16
+CLIENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+MIN_TOKEN = 32
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -103,6 +110,12 @@ class ApprovalsConfig(BaseModel):
     timeout_seconds: float = Field(default=120.0, gt=0, le=3600)
 
 
+class ClientConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token_env: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,99}$")
+
+
 class FirewallConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -115,6 +128,8 @@ class FirewallConfig(BaseModel):
     approvals: ApprovalsConfig | None = None
     injection_model: ModelConfig | None = None
     servers: dict[str, ServerConfig] = Field(min_length=1, max_length=MAX_SERVERS)
+    # Agents that connect over HTTP, each with its own token (see serve_http.py).
+    clients: dict[str, ClientConfig] = Field(default_factory=dict, max_length=MAX_CLIENTS)
 
     @field_validator("servers")
     @classmethod
@@ -122,6 +137,18 @@ class FirewallConfig(BaseModel):
         for name in servers:
             check_server_name(name)
         return servers
+
+    @field_validator("clients")
+    @classmethod
+    def client_names_are_plain(cls, clients: dict[str, ClientConfig]):
+        for name in clients:
+            if not CLIENT_NAME.fullmatch(name):
+                raise ValueError(
+                    f"client name {name[:40]!r}: lower-case letters, digits, - and _, 32 at most"
+                )
+        if len({c.token_env for c in clients.values()}) != len(clients):
+            raise ValueError("two clients share a token_env")
+        return clients
 
     @model_validator(mode="after")
     def head_needs_a_log(self):
@@ -140,6 +167,23 @@ class Setup:
     model: InjectionModel | None = None
     audit: AuditLog | None = None
     approvals: Approvals | None = None
+
+
+def client_tokens(clients: dict[str, ClientConfig]) -> dict[str, str]:
+    """Client name -> token, read only when serving over HTTP: stdio runs don't need them."""
+    tokens = {}
+    for name, client in clients.items():
+        token = os.environ.get(client.token_env, "")
+        if not token:
+            raise ConfigError(f"client {name!r}: environment variable {client.token_env} isn't set")
+        if len(token) < MIN_TOKEN:
+            short = f"{client.token_env} must be at least {MIN_TOKEN} characters"
+            raise ConfigError(f"client {name!r}: {short}")
+        tokens[name] = token
+    if len(set(tokens.values())) != len(tokens):
+        # Then a line's client name would only be a guess between them.
+        raise ConfigError("two clients have the same token")
+    return tokens
 
 
 def settings(path: Path) -> tuple[FirewallConfig, Path]:
