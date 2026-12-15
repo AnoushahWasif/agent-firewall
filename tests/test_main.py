@@ -283,3 +283,21 @@ def test_verify_audit_against_a_saved_head(tmp_path, capsys):
 def test_expect_head_must_be_a_hash_next_to_verify_audit(argv):
     with pytest.raises(SystemExit):
         main(argv)
+
+
+def test_pending_says_which_client_asked(tmp_path, capsys):
+    from agent_firewall.approvals import Approvals
+
+    approvals = Approvals(tmp_path)
+    request = {
+        "id": "a" * 16,
+        "time": 1.0,
+        "tool": "email__send_report",
+        "rule": "POL05",
+        "reason": "a person approves",
+        "arguments": {},
+        "client": "ide",
+    }
+    (approvals.pending / f"{'a' * 16}.json").write_text(json.dumps(request))
+    assert main(["--approvals", str(tmp_path), "--pending"]) == 0
+    assert f"{'a' * 16}  email__send_report  from ide  (POL05" in capsys.readouterr().out
