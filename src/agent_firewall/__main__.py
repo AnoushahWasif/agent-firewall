@@ -9,6 +9,7 @@ python -m agent_firewall --approvals approvals --pending | --approve ID | --deny
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -106,8 +107,9 @@ def run_dashboard(config_path: Path, port: int) -> int:
 
 def run_http(config_path: Path, port: int) -> int:
     try:
-        token, made_here = serve_http.token_from_env()
-    except ValueError as exc:
+        clients = config.client_tokens(config.settings(config_path)[0].clients)
+        token, made_here = (clients, False) if clients else serve_http.token_from_env()
+    except ValueError as exc:  # ConfigError is one too
         print(f"agent-firewall: {exc}", file=sys.stderr)
         return 2
     server = firewall(config_path)
@@ -119,7 +121,11 @@ def run_http(config_path: Path, port: int) -> int:
     url = f"http://127.0.0.1:{sock.getsockname()[1]}/mcp"
     where = "made for this run only" if made_here else f"from {serve_http.TOKEN_ENV}"
     print(f"agent-firewall on {url}  (Ctrl+C stops it)", file=sys.stderr)
-    if made_here:
+    if clients:
+        print(f"bearer tokens: one per client ({', '.join(clients)})", file=sys.stderr, flush=True)
+        if serve_http.TOKEN_ENV in os.environ:
+            print(f"{serve_http.TOKEN_ENV} is ignored: the config names clients", file=sys.stderr)
+    elif made_here:
         print(f"bearer token ({where}): {token}", file=sys.stderr, flush=True)
     else:
         print(f"bearer token: {where}", file=sys.stderr, flush=True)

@@ -124,6 +124,29 @@ def test_changing_a_lines_session_breaks_the_chain(tmp_path, change):
     assert verify(path).broken_at == (3 if change != "add" else 2)
 
 
+def test_a_client_name_is_logged_and_chained(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    log = write(path, count=1)
+    log.record("call", "files__read_file", decision(), client="ide")
+    log.record("call", "files__read_file", decision(), session="aaaaaaaaaaaa", client="cli")
+    entries = [json.loads(line) for line in lines(path)]
+    assert [e.get("client") for e in entries] == [None, "ide", "cli"]
+    assert verify(path).ok
+    rows = lines(path)
+    rows[1] = json.dumps(entries[1] | {"client": "cli"}, sort_keys=True)
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    assert verify(path).broken_at == 3
+
+
+def test_a_line_missing_a_required_field_is_refused(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    write(path, count=1)
+    entry = json.loads(lines(path)[0])
+    del entry["reason"]
+    path.write_text(json.dumps(entry | {"client": "ide"}, sort_keys=True) + "\n", encoding="utf-8")
+    assert verify(path).broken_at == 1
+
+
 def test_any_other_extra_field_is_still_refused(tmp_path):
     path = tmp_path / "audit.jsonl"
     write(path, count=1)

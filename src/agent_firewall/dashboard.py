@@ -140,17 +140,22 @@ def render(sources: Sources, token: str = "") -> str:
         parts.append(f"<p>{status}. Last {len(rows)}: {summary or 'none'}.</p>")
         # Only HTTP clients on the older, session-based protocol have one (see audit.py).
         sessions = any("session" in r for r in rows)
+        # Only when the config gives each HTTP client its own token.
+        clients = any("client" in r for r in rows)
         parts.append(
             "<table><tr>"
+            + ("<th>Client</th>" if clients else "")
             + ("<th>Session</th>" if sessions else "")
             + "<th>Stage</th><th>Tool</th><th>Verdict</th><th>Rule</th><th>Reason</th></tr>"
         )
         for r in rows:
             verdict = str(r.get("verdict", ""))
             css = verdict if verdict in ("ALLOW", "ASK", "BLOCK") else str(r.get("rule", ""))
+            client = f"<td>{e(r.get('client', ''))}</td>" if clients else ""
             session = f"<td><code>{e(r.get('session', ''))}</code></td>" if sessions else ""
             parts.append(
-                f"<tr>{session}<td>{e(r.get('stage', ''))}</td><td>{e(r.get('tool', ''))}</td>"
+                f"<tr>{client}{session}"
+                f"<td>{e(r.get('stage', ''))}</td><td>{e(r.get('tool', ''))}</td>"
                 f"<td class='{e(css)}'>{e(verdict)}</td><td>{e(r.get('rule', ''))}</td>"
                 f"<td>{e(r.get('reason', ''))}</td></tr>"
             )

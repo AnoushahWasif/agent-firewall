@@ -193,6 +193,14 @@ def test_a_session_column_appears_only_when_lines_have_one(sources):
     assert "<th>Session</th>" in page and "<b>x" not in page and "&lt;b&gt;x" in page
 
 
+def test_a_client_column_appears_only_when_lines_have_one(sources):
+    assert "<th>Client</th>" not in render(sources)
+    log = AuditLog(sources.audit_log)
+    log.record("call", "files__read_file", Decision(Verdict.ALLOW, "OK", "ok"), client="ide")
+    page = render(sources)
+    assert "<th>Client</th>" in page and "<td>ide</td>" in page
+
+
 def test_the_page_checks_the_log_against_the_saved_head(sources, tmp_path):
     head_file = tmp_path / "audit.head"
     head_file.write_text(AuditLog(sources.audit_log).head + "\n")
