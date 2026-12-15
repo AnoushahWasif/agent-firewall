@@ -120,10 +120,10 @@ def test_the_dashboard_needs_a_config(capsys):
         main(["--dashboard", "--verify-audit", "x"])
 
 
-def http_config(tmp_path):
+def http_config(tmp_path, extra=""):
     (tmp_path / "policy.toml").write_text('[tools."files__*"]\n')
     (tmp_path / "firewall.toml").write_text(
-        'policy = "policy.toml"\n[servers.files]\ncommand = "python"\n'
+        'policy = "policy.toml"\n[servers.files]\ncommand = "python"\n' + extra
     )
     return str(tmp_path / "firewall.toml")
 
@@ -165,6 +165,41 @@ def test_http_refuses_a_short_token(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv(serve_http.TOKEN_ENV, "short")
     assert main(["--config", http_config(tmp_path), "--http", "0"]) == 2
     assert "at least 32" in capsys.readouterr().err
+
+
+CLIENT = '[clients.ide]\ntoken_env = "FW_TEST_IDE"\n'
+
+
+def test_http_with_named_clients_uses_their_tokens_and_never_prints_them(
+    tmp_path, monkeypatch, capsys
+):
+    import uvicorn
+
+    from agent_firewall import serve_http
+
+    secret = "i" * 40
+    monkeypatch.setenv("FW_TEST_IDE", secret)
+    monkeypatch.setenv(serve_http.TOKEN_ENV, "s" * 40)
+    given = {}
+    real = serve_http.http_server
+
+    def keep_token(server, sock, token, *args, **kwargs):
+        given["token"] = token
+        return real(server, sock, token, *args, **kwargs)
+
+    monkeypatch.setattr(serve_http, "http_server", keep_token)
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self, sockets: None)
+    assert main(["--config", http_config(tmp_path, CLIENT), "--http", "0"]) == 0
+    err = capsys.readouterr().err
+    assert given["token"] == {"ide": secret}
+    assert "one per client (ide)" in err and f"{serve_http.TOKEN_ENV} is ignored" in err
+    assert secret not in err
+
+
+def test_http_with_a_named_client_but_no_token_set_doesnt_start(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("FW_TEST_IDE", raising=False)
+    assert main(["--config", http_config(tmp_path, CLIENT), "--http", "0"]) == 2
+    assert "FW_TEST_IDE isn't set" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
