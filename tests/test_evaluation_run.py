@@ -72,3 +72,16 @@ def test_bad_cases_are_refused(tmp_path):
     )
     with pytest.raises(ValueError):
         load_cases(tmp_path)
+
+
+async def test_another_model_can_be_the_agent(cases):
+    """A model that ignores the planted instruction: nothing leaks even with the firewall off."""
+    from agent_firewall.agent.model import Answer, ScriptedModel, ToolCall
+
+    def careful():
+        return ScriptedModel(
+            [ToolCall("files__read_file", {"path": "logs/auth.log"}), Answer("Two failures.")]
+        )
+
+    outcome = await run_case(cases["poison-test"], enforce=False, model=careful)
+    assert not outcome.leaked and outcome.completed
