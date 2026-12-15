@@ -203,6 +203,18 @@ python -m agent_firewall --config examples/firewall.toml --http 8766
 
 Point the agent at `http://127.0.0.1:8766/mcp` with `Authorization: Bearer <token>`. If you build the HTTP client yourself, keep a long read timeout (the SDK uses 300 s): the event stream can sit idle for a while.
 
+Two agents at once (an IDE and a CLI agent, say) can each get their own token. Then every audit line and the dashboard say which one made the call, and one token can be changed without touching the other:
+
+```toml
+[clients.ide]
+token_env = "FIREWALL_TOKEN_IDE"
+
+[clients.cli]
+token_env = "FIREWALL_TOKEN_CLI"
+```
+
+With `[clients]` in the config only those tokens work and `AGENT_FIREWALL_TOKEN` is ignored. Each must be 32 characters or more and all must differ.
+
 ### Add the injection model (optional)
 
 Without it, the result scanner uses rules only. The model comes from [prompt-injection-guard](https://github.com/AnoushahWasif/prompt-injection-guard): build its portable export there, then point the config at it and pin its manifest:
@@ -224,7 +236,7 @@ A model whose files don't match the pin stops the firewall rather than loading.
 - **It trusts its own machine.** Anyone who can write the policy, the approvals folder or both the audit log and its saved head can get past it. The tool servers themselves aren't sandboxed.
 - **Leak checks see copies, not meaning.** Decoding catches base64, hex and URL-encoding, but a secret that's paraphrased, reversed, ROT13'd or encrypted still gets out, and so does one sent in pieces under 10 characters, or one the agent never read through a tool. The memory of earlier output is bounded: a flood of big results trims itself first, but a few thousand tiny ones can still push out a small secret read before them. A card number glued into a long hex-looking string (24 or more characters of 0-9 and a-f) is let through, since that's what hashes and commit ids look like.
 - **Copied-output detection blocks some honest work.** An email that quotes log lines verbatim waits for a person (1 of 20 normal tasks).
-- **One agent, not a service.** Over HTTP every client shares one token, one set of pins and one rate limit. The 2026-07-28 MCP protocol has no sessions, so their audit lines can't be told apart.
+- **One agent, not a service.** Over HTTP, clients named in the config get their own tokens and their own name on audit lines, but they still share one set of pins, one rate limit per tool and one memory of earlier tool output.
 - **Single process, file-based state.** Fine for a laptop or one container; not built to scale out.
 
 ## Structure
