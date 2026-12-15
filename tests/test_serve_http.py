@@ -12,6 +12,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 from agent_firewall.audit import AuditLog, verify
+from agent_firewall.policy import Policy, PolicyEngine, Rate, ToolPolicy
 from agent_firewall.proxy.server import Upstream, build_firewall
 from agent_firewall.serve_http import (
     MAX_BODY,
@@ -238,14 +239,14 @@ def test_connections_past_the_cap_are_turned_away(shared):
 CLIENTS = {"ide": "i" * 43, "cli": "c" * 43}
 
 
-async def call_as(port, token, mode="auto"):
+async def call_as(port, token, mode="auto", times=1):
     async with (
         httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http,
         Client(
             streamable_http_client(f"http://127.0.0.1:{port}/mcp", http_client=http), mode=mode
         ) as c,
     ):
-        await c.call_tool("files__read_file", {"path": "app.log"})
+        return [await c.call_tool("files__read_file", {"path": "app.log"}) for _ in range(times)]
 
 
 async def test_each_clients_calls_are_logged_under_its_name(shared, tmp_path):
@@ -283,3 +284,13 @@ def test_an_empty_set_of_clients_is_refused():
             http_server(build_firewall([]), sock, {})
     finally:
         sock.close()
+
+
+async def test_one_clients_loop_doesnt_use_up_the_others_rate_limit(shared):
+    once = PolicyEngine(Policy(tools={"files__*": ToolPolicy(rate=Rate(calls=1, per_seconds=600))}))
+    firewall = build_firewall([Upstream("files", files.build_server(shared))], policy=once)
+    with running(firewall, token=CLIENTS) as port:
+        first, again = await call_as(port, CLIENTS["ide"], times=2)
+        (other,) = await call_as(port, CLIENTS["cli"])
+    assert not first.is_error and again.is_error and "POL04" in again.content[0].text
+    assert not other.is_error
