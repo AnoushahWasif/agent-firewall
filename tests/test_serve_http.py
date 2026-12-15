@@ -238,10 +238,12 @@ def test_connections_past_the_cap_are_turned_away(shared):
 CLIENTS = {"ide": "i" * 43, "cli": "c" * 43}
 
 
-async def call_as(port, token):
+async def call_as(port, token, mode="auto"):
     async with (
         httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http,
-        Client(streamable_http_client(f"http://127.0.0.1:{port}/mcp", http_client=http)) as c,
+        Client(
+            streamable_http_client(f"http://127.0.0.1:{port}/mcp", http_client=http), mode=mode
+        ) as c,
     ):
         await c.call_tool("files__read_file", {"path": "app.log"})
 
@@ -259,6 +261,13 @@ async def test_each_clients_calls_are_logged_under_its_name(shared, tmp_path):
     # With named clients, only their tokens work; the tokens themselves never reach the log.
     assert shared_token.status_code == 401
     assert not any(t in text for t in CLIENTS.values())
+
+
+async def test_older_protocol_lines_carry_both_client_and_session(shared, tmp_path):
+    with running(audited(shared, tmp_path), token=CLIENTS) as port:
+        await call_as(port, CLIENTS["ide"], mode="legacy")
+    (line,) = logged_sessions(tmp_path)[0].splitlines()
+    assert json.loads(line)["client"] == "ide" and json.loads(line)["session"]
 
 
 async def test_with_one_shared_token_lines_name_no_client(shared, tmp_path):
