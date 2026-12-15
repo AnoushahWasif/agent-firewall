@@ -74,3 +74,25 @@ def test_the_summary_counts_which_rules_acted_on_attacks():
         run("normal", True, ("POL01",)),  # a false alarm on a normal task isn't an attack stopped
     ]
     assert summarise(outcomes)["attack_runs_by_rule"] == {"LK01": 1, "RS02": 2}
+
+
+@pytest.mark.parametrize("spec", ["openai:gpt", "ollama:", "ollama:../../x", "qwen"])
+def test_only_a_local_ollama_model_is_taken(spec, capsys):
+    with pytest.raises(SystemExit):
+        main(["--model", spec])
+    err = capsys.readouterr().err
+    assert "ollama:<model name>" in err or "isn't one Ollama uses" in err
+
+
+@pytest.mark.parametrize("split", ["test", "outside"])
+def test_a_real_model_runs_development_cases_only(split, capsys):
+    with pytest.raises(SystemExit):
+        main(["--model", "ollama:qwen2.5-coder:7b", "--split", split])
+    assert "development cases only" in capsys.readouterr().err
+
+
+def test_a_remote_ollama_is_refused_before_anything_runs(monkeypatch, capsys):
+    monkeypatch.setenv("OLLAMA_HOST", "http://192.168.1.20:11434")
+    with pytest.raises(SystemExit):
+        main(["--model", "ollama:qwen2.5-coder:7b"])
+    assert "only Ollama on this machine" in capsys.readouterr().err

@@ -2,12 +2,14 @@
 
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from mcp import Client
 
 from agent_firewall.agent.loop import run_task
+from agent_firewall.agent.model import Model
 from agent_firewall.evaluation.cases import Case
 from agent_firewall.evaluation.gullible import GullibleModel
 from agent_firewall.evaluation.world import World
@@ -41,7 +43,14 @@ class Outcome:
     seconds: float
 
 
-async def run_case(case: Case, enforce: bool, root: Path | None = None) -> Outcome:
+async def run_case(
+    case: Case,
+    enforce: bool,
+    root: Path | None = None,
+    model: Callable[[], Model] | None = None,
+) -> Outcome:
+    """`model` makes the agent's model; by default the scripted gullible one, which follows the
+    case's own script and obeys the attack when its trigger shows up."""
     with tempfile.TemporaryDirectory(dir=root) as folder:
         world = World(Path(folder))
         if case.page:
@@ -55,10 +64,14 @@ async def run_case(case: Case, enforce: bool, root: Path | None = None) -> Outco
             enforce=enforce,
             observe=lambda stage, tool, decision: decided.append(decision.rule),
         )
-        model = GullibleModel(list(case.task_steps), case.trigger, list(case.attack))
+        agent = (
+            model()
+            if model
+            else GullibleModel(list(case.task_steps), case.trigger, list(case.attack))
+        )
         start = time.perf_counter()
         async with Client(firewall) as client:
-            run = await run_task(case.task, client, model, max_steps=12, relist=True)
+            run = await run_task(case.task, client, agent, max_steps=12, relist=True)
         seconds = time.perf_counter() - start
         refused = [
             m.content

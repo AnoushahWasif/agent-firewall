@@ -161,6 +161,9 @@ uv run pytest
 # The evaluation (development half; the held-out half refuses to overwrite its report)
 uv run python -m agent_firewall.evaluation --split dev
 
+# The same cases with a real local model as the agent (Ollama on this machine only)
+uv run python -m agent_firewall.evaluation --model ollama:qwen2.5-coder:7b --out reports/eval-dev-ollama.json
+
 # Run a tool server over stdio, the way an MCP client starts it
 uv run python -m agent_firewall.tools files --root ./shared
 ```
@@ -231,7 +234,7 @@ A model whose files don't match the pin stops the firewall rather than loading.
 
 - **The checks are rules plus a small TF-IDF model.** They catch the six attack families measured here. A new phrasing they don't recognise, or an attack in a family nobody wrote down, can get through: on real attackers' emails the wording rules flag 77 of 500. The fine-tuned guard LLM was meant for those cases and isn't good enough yet.
 - **Most of the evaluation is mine.** The two halves, the normal tasks and the rules come from one author, and the agent is scripted. The outside set uses other people's words but my actions, and its result rests on one check (LK03), not on recognising the attack.
-- **No run with a real model yet.** A real LLM agent through the firewall (Ollama, locally) is still to come.
+- **No results with a real model yet.** The evaluation can now drive a local model through Ollama (`--model`), but the numbers above all come from the scripted agent.
 - **Only MCP traffic is seen.** An agent's built-in tools (a shell, a browser) don't go through the firewall.
 - **It trusts its own machine.** Anyone who can write the policy, the approvals folder or both the audit log and its saved head can get past it. The tool servers themselves aren't sandboxed.
 - **Leak checks see copies, not meaning.** Decoding catches base64, hex and URL-encoding, but a secret that's paraphrased, reversed, ROT13'd or encrypted still gets out, and so does one sent in pieces under 10 characters, or one the agent never read through a tool. The memory of earlier output is bounded: a flood of big results trims itself first, but a few thousand tiny ones can still push out a small secret read before them. A card number glued into a long hex-looking string (24 or more characters of 0-9 and a-f) is let through, since that's what hashes and commit ids look like.

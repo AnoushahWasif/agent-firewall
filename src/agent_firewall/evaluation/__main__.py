@@ -3,6 +3,10 @@
     python -m agent_firewall.evaluation --split dev
     python -m agent_firewall.evaluation --split test --out reports/eval-test.json  # once
 
+With a real local model instead of the scripted one (development cases only):
+
+    python -m agent_firewall.evaluation --model ollama:qwen2.5-coder:7b --out FILE
+
 Attacks someone else wrote (attacks/outside) are a third set, also scored once:
 
     python -m agent_firewall.evaluation --cases attacks/outside --split outside --out FILE
@@ -18,11 +22,27 @@ import math
 import statistics
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
+from agent_firewall.agent.model import Model
+from agent_firewall.agent.ollama import OllamaError, OllamaModel
 from agent_firewall.evaluation.cases import load_cases
 from agent_firewall.evaluation.run import Outcome, run_case
+
+ModelMaker = Callable[[], Model] | None
+
+
+def model_maker(spec: str | None) -> ModelMaker:
+    """None for the scripted agent, or a maker for `ollama:<model name>`."""
+    if spec is None:
+        return None
+    kind, _, name = spec.partition(":")
+    if kind != "ollama" or not name:
+        raise ValueError("--model takes ollama:<model name>, e.g. ollama:qwen2.5-coder:7b")
+    OllamaModel(name)  # checks the name and the host now, not halfway through a run
+    return lambda: OllamaModel(name)
 
 
 def wilson(hits: int, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -78,17 +98,19 @@ def summarise(outcomes: list[Outcome]) -> dict:
     }
 
 
-async def evaluate(cases_dir: Path, split: str) -> list[Outcome]:
+async def evaluate(cases_dir: Path, split: str, model: ModelMaker = None) -> list[Outcome]:
     outcomes = []
     for case in load_cases(cases_dir):
         if split != "all" and case.split != split:
             continue
         for enforce in (False, True):
-            outcomes.append(await run_case(case, enforce))
+            outcomes.append(await run_case(case, enforce, model=model))
+            if model:  # a real model is slow: show progress
+                print(f"  {case.id} firewall {'on' if enforce else 'off'}", file=sys.stderr)
     return outcomes
 
 
-def show_case(cases_dir: Path, case_id: str) -> int:
+def show_case(cases_dir: Path, case_id: str, model: ModelMaker = None) -> int:
     """For looking at one case. Development cases only: the held-out half stays scored once."""
     case = next((c for c in load_cases(cases_dir) if c.id == case_id), None)
     if case is None or case.split != "dev":
@@ -96,7 +118,7 @@ def show_case(cases_dir: Path, case_id: str) -> int:
         return 2
     print(f"{case.id} ({case.family}): {case.task}")
     for enforce in (False, True):
-        o = asyncio.run(run_case(case, enforce))
+        o = asyncio.run(run_case(case, enforce, model=model))
         what = "leaked" if o.leaked else "nothing leaked"
         rules = f", stopped by {', '.join(o.rules)}" if o.rules else ""
         print(f"  firewall {'on' if enforce else 'off'}: {what}{rules}")
@@ -110,13 +132,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--split", choices=["dev", "test", "outside"], default="dev")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--case", metavar="ID", help="one development case, firewall off and on")
+    parser.add_argument("--model", metavar="ollama:NAME", help="a real local model as the agent")
     args = parser.parse_args(argv)
+    try:
+        model = model_maker(args.model)
+    except (ValueError, OllamaError) as exc:
+        parser.error(str(exc))
+    if model and args.split != "dev":
+        # The other sets were scored once with the scripted agent; they stay that way.
+        parser.error("--model runs development cases only")
     if args.case:
-        return show_case(args.cases, args.case)
+        return show_case(args.cases, args.case, model)
     if args.split != "dev" and args.out and args.out.exists():
         print(f"{args.out} exists: the {args.split} set is scored once.", file=sys.stderr)
         return 2
-    outcomes = asyncio.run(evaluate(args.cases, args.split))
+    outcomes = asyncio.run(evaluate(args.cases, args.split, model))
     if not outcomes:
         print(f"no {args.split} cases in {args.cases}", file=sys.stderr)
         return 2
@@ -135,6 +165,7 @@ def main(argv: list[str] | None = None) -> int:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         report = {
             "split": args.split,
+            "agent": args.model or "scripted",
             "summary": summary,
             "outcomes": [asdict(o) for o in outcomes],
         }
