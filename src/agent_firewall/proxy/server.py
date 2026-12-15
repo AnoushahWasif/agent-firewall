@@ -278,7 +278,9 @@ def build_firewall(
         if verdict.verdict is Verdict.ASK:
             if approvals is None:
                 return _error(f"Needs a person's approval ({verdict.rule}): {verdict.reason}")
-            answer = await approvals.ask(params.name, verdict.rule, verdict.reason, arguments)
+            answer = await approvals.ask(
+                params.name, verdict.rule, verdict.reason, arguments, who[1]
+            )
             outcome = APPROVAL_OUTCOMES[answer]
             if audit is not None:  # a yes is logged too: that's what the log is for
                 audit.record("approval", params.name, outcome, *who)

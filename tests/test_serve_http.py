@@ -6,11 +6,13 @@ import threading
 import time
 from contextlib import contextmanager
 
+import anyio
 import httpx2
 import pytest
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
+from agent_firewall.approvals import Approvals
 from agent_firewall.audit import AuditLog, verify
 from agent_firewall.policy import Policy, PolicyEngine, Rate, ToolPolicy
 from agent_firewall.proxy.server import Upstream, build_firewall
@@ -294,3 +296,25 @@ async def test_one_clients_loop_doesnt_use_up_the_others_rate_limit(shared):
         (other,) = await call_as(port, CLIENTS["cli"])
     assert not first.is_error and again.is_error and "POL04" in again.content[0].text
     assert not other.is_error
+
+
+async def test_a_call_waiting_for_a_person_names_its_client(shared, tmp_path):
+    approvals = Approvals(tmp_path / "approvals", timeout=5, poll=0.01)
+    ask = PolicyEngine(Policy(tools={"files__*": ToolPolicy(ask=True)}))
+    firewall = build_firewall(
+        [Upstream("files", files.build_server(shared))], policy=ask, approvals=approvals
+    )
+    seen = []
+
+    async def answer_when_asked():
+        with anyio.fail_after(5):
+            while not approvals.waiting():
+                await anyio.sleep(0.01)
+        seen.extend(approvals.waiting())
+        approvals.answer(seen[0].id, approve=True)
+
+    with running(firewall, token=CLIENTS) as port:
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(answer_when_asked)
+            (result,) = await call_as(port, CLIENTS["cli"])
+    assert seen[0].client == "cli" and not result.is_error
