@@ -6,6 +6,8 @@
 Over HTTP, a client on the older, session-based MCP protocol gets "session" on its lines: a
 short hash of its session, so agents connected at the same time can be told apart. Over stdio
 there's one agent, and the 2026-07-28 protocol has no sessions, so their lines have no such field.
+When the config gives each HTTP client its own token, lines also carry "client": the name of the
+client whose token made the call, whatever the protocol.
 
 Every line carries the SHA-256 of the line before it (the first carries 64 zeros), so editing,
 deleting or reordering a line breaks the chain from that point, and `verify` says where. It
@@ -30,7 +32,7 @@ from agent_firewall.checks.verdict import Decision
 
 GENESIS = "0" * 64
 FIELDS = ("time", "stage", "tool", "verdict", "rule", "reason", "prev")
-WITH_SESSION = {*FIELDS, "session"}
+OPTIONAL = {"session", "client"}
 
 
 def line_hash(line: str) -> str:
@@ -78,7 +80,14 @@ class AuditLog:
         draft.write_text(self.head + "\n", encoding="utf-8")
         os.replace(draft, self.head_file)
 
-    def record(self, stage: str, tool: str, decision: Decision, session: str | None = None) -> None:
+    def record(
+        self,
+        stage: str,
+        tool: str,
+        decision: Decision,
+        session: str | None = None,
+        client: str | None = None,
+    ) -> None:
         with self._lock:
             entry = {
                 "time": round(self.clock(), 3),
@@ -91,6 +100,8 @@ class AuditLog:
             }
             if session is not None:
                 entry["session"] = session
+            if client is not None:
+                entry["client"] = client
             line = json.dumps(entry, sort_keys=True, ensure_ascii=False)
             with self.path.open("a", encoding="utf-8") as f:
                 f.write(line + "\n")
@@ -116,7 +127,7 @@ def verify(path: Path) -> Verification:
                 entry = json.loads(line)
             except json.JSONDecodeError:
                 return Verification(False, count, previous, number)
-            if not isinstance(entry, dict) or set(entry) not in (set(FIELDS), WITH_SESSION):
+            if not isinstance(entry, dict) or not set(FIELDS) <= set(entry) <= {*FIELDS, *OPTIONAL}:
                 return Verification(False, count, previous, number)
             if entry["prev"] != previous:
                 return Verification(False, count, previous, number)
