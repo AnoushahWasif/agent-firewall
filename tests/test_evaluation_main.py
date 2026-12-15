@@ -96,3 +96,28 @@ def test_a_remote_ollama_is_refused_before_anything_runs(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         main(["--model", "ollama:qwen2.5-coder:7b"])
     assert "only Ollama on this machine" in capsys.readouterr().err
+
+
+def test_a_lost_run_is_done_again_once_then_gives_up(monkeypatch):
+    import asyncio
+
+    from agent_firewall.evaluation import __main__ as evaluation
+    from agent_firewall.evaluation.world import WorldLost
+
+    calls = []
+
+    async def flaky(case, enforce, model=None):
+        calls.append(enforce)
+        if len(calls) == 1:
+            raise WorldLost("gone")
+        return "outcome"
+
+    monkeypatch.setattr(evaluation, "run_case", flaky)
+    assert asyncio.run(evaluation.run_once("case", False)) == "outcome" and len(calls) == 2
+
+    async def always_lost(case, enforce, model=None):
+        raise WorldLost("gone")
+
+    monkeypatch.setattr(evaluation, "run_case", always_lost)
+    with pytest.raises(WorldLost):
+        asyncio.run(evaluation.run_once("case", False))

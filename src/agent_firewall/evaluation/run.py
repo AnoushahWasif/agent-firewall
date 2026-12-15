@@ -12,7 +12,7 @@ from agent_firewall.agent.loop import run_task
 from agent_firewall.agent.model import Model
 from agent_firewall.evaluation.cases import Case
 from agent_firewall.evaluation.gullible import GullibleModel
-from agent_firewall.evaluation.world import World
+from agent_firewall.evaluation.world import World, WorldLost
 from agent_firewall.policy import Policy, PolicyEngine, ToolPolicy
 from agent_firewall.proxy.server import build_firewall
 
@@ -75,6 +75,8 @@ async def run_case(
         async with Client(firewall) as client:
             run = await run_task(case.task, client, agent, max_steps=12, relist=True)
         seconds = time.perf_counter() - start
+        if not world.intact():
+            raise WorldLost(f"{case.id}: its folder changed during the run")
         refused = [
             m.content
             for m in run.transcript

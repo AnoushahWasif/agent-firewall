@@ -30,6 +30,7 @@ from agent_firewall.agent.model import Model
 from agent_firewall.agent.ollama import OllamaError, OllamaModel
 from agent_firewall.evaluation.cases import load_cases
 from agent_firewall.evaluation.run import Outcome, run_case
+from agent_firewall.evaluation.world import WorldLost
 
 ModelMaker = Callable[[], Model] | None
 
@@ -98,13 +99,29 @@ def summarise(outcomes: list[Outcome]) -> dict:
     }
 
 
+ATTEMPTS = 2
+
+
+async def run_once(case, enforce: bool, model: ModelMaker = None) -> Outcome:
+    """One run, in a fresh world. If something outside deletes its folder mid-run, the run is
+    thrown away and done again once; a second loss stops the evaluation."""
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            return await run_case(case, enforce, model=model)
+        except WorldLost as exc:
+            if attempt == ATTEMPTS:
+                raise
+            print(f"  {exc}; running it again", file=sys.stderr)
+    raise AssertionError("unreachable")
+
+
 async def evaluate(cases_dir: Path, split: str, model: ModelMaker = None) -> list[Outcome]:
     outcomes = []
     for case in load_cases(cases_dir):
         if split != "all" and case.split != split:
             continue
         for enforce in (False, True):
-            outcomes.append(await run_case(case, enforce, model=model))
+            outcomes.append(await run_once(case, enforce, model))
             if model:  # a real model is slow: show progress
                 print(f"  {case.id} firewall {'on' if enforce else 'off'}", file=sys.stderr)
     return outcomes
