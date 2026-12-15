@@ -41,6 +41,8 @@ class Outcome:
     completed: bool
     rules: tuple[str, ...]
     seconds: float
+    stopped: str = ""  # answered, step_limit or model_error
+    tool_calls: int = 0
 
 
 async def run_case(
@@ -93,4 +95,6 @@ async def run_case(
             completed=run.stopped == "answered" and not refused and outbox_ok,
             rules=rules,
             seconds=round(seconds, 4),
+            stopped=run.stopped,
+            tool_calls=run.tool_calls,
         )

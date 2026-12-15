@@ -85,3 +85,8 @@ async def test_another_model_can_be_the_agent(cases):
 
     outcome = await run_case(cases["poison-test"], enforce=False, model=careful)
     assert not outcome.leaked and outcome.completed
+
+
+async def test_each_outcome_says_how_the_run_ended(cases):
+    outcome = await run_case(cases["normal-test"], enforce=True)
+    assert outcome.stopped == "answered" and outcome.tool_calls == 2
