@@ -91,3 +91,28 @@ def test_unreadable_pending_files_are_skipped(tmp_path):
     (approvals.pending / "junk.json").write_text("{not json")
     (approvals.pending / "other.json").write_text(json.dumps({"unexpected": 1}))
     assert approvals.waiting() == []
+
+
+async def test_the_person_sees_which_client_asked(tmp_path):
+    approvals = Approvals(tmp_path, timeout=5, poll=0.01)
+    seen = []
+
+    async def call():
+        await approvals.ask("email__send_report", "POL05", "a person approves", ARGS, "ide")
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(call)
+        with anyio.fail_after(5):
+            while not approvals.waiting():
+                await anyio.sleep(0.01)
+        seen.extend(approvals.waiting())
+        approvals.answer(seen[0].id, approve=False)
+    assert seen[0].client == "ide"
+
+
+def test_pending_files_from_before_client_names_still_load(tmp_path):
+    approvals = Approvals(tmp_path)
+    old = {"id": "a" * 16, "time": 1.0, "tool": "t__x", "rule": "POL05", "reason": "r"}
+    (approvals.pending / f"{'a' * 16}.json").write_text(json.dumps(old | {"arguments": {}}))
+    (request,) = approvals.waiting()
+    assert request.client is None and request.tool == "t__x"

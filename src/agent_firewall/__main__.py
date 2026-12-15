@@ -66,7 +66,8 @@ def verify_audit(path: Path, expect_head: str | None = None) -> int:
 def answer_calls(approvals: Approvals, pending: bool, approve: str, deny: str) -> int:
     if pending:
         for r in approvals.waiting():
-            print(f"{r.id}  {r.tool}  ({r.rule}: {r.reason})")
+            asker = f"  from {r.client}" if r.client else ""
+            print(f"{r.id}  {r.tool}{asker}  ({r.rule}: {r.reason})")
             print(f"    arguments: {json.dumps(r.arguments, ensure_ascii=False)}")
         return 0
     try:

@@ -103,8 +103,11 @@ def render(sources: Sources, token: str = "") -> str:
     elif not waiting:
         parts.append("<p>Nothing is waiting.</p>")
     else:
+        asked_by = any(r.client for r in waiting)
         parts.append(
-            "<table><tr><th>Id</th><th>Tool</th><th>Why</th><th>Arguments</th><th></th></tr>"
+            "<table><tr><th>Id</th>"
+            + ("<th>Client</th>" if asked_by else "")
+            + "<th>Tool</th><th>Why</th><th>Arguments</th><th></th></tr>"
         )
         for r in waiting:
             arguments = json.dumps(r.arguments, ensure_ascii=False, indent=2)
@@ -116,7 +119,9 @@ def render(sources: Sources, token: str = "") -> str:
                 for choice, label in (("approve", "Approve"), ("deny", "Deny"))
             )
             parts.append(
-                f"<tr><td><code>{e(r.id)}</code></td><td>{e(r.tool)}</td>"
+                f"<tr><td><code>{e(r.id)}</code></td>"
+                + (f"<td>{e(r.client or '')}</td>" if asked_by else "")
+                + f"<td>{e(r.tool)}</td>"
                 f"<td>{e(r.rule)}: {e(r.reason)}</td><td><pre>{e(arguments)}</pre></td>"
                 f"<td>{buttons if token else ''}</td></tr>"
             )
