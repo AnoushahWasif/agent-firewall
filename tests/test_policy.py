@@ -202,6 +202,21 @@ def test_rate_limits_use_a_sliding_window(tmp_path):
     assert e.review_call("web__fetch_page", {}, SCHEMA) is None
 
 
+def test_each_named_client_has_its_own_window(tmp_path):
+    clock = Clock()
+    e = engine(
+        tmp_path, '[tools."web__fetch_page"]\nrate = { calls = 1, per_seconds = 60 }\n', clock
+    )
+    assert e.review_call("web__fetch_page", {}, SCHEMA, client="ide") is None
+    assert e.review_call("web__fetch_page", {}, SCHEMA, client="ide").rule == "POL04"
+    # A loop in one client doesn't lock the other out, or the unnamed one.
+    assert e.review_call("web__fetch_page", {}, SCHEMA, client="cli") is None
+    assert e.review_call("web__fetch_page", {}, SCHEMA) is None
+    assert e.review_call("web__fetch_page", {}, SCHEMA, client="cli").rule == "POL04"
+    clock.now += 61
+    assert e.review_call("web__fetch_page", {}, SCHEMA, client="ide") is None
+
+
 def test_blocked_calls_do_not_use_up_the_limit(tmp_path):
     e = engine(tmp_path, '[tools."t__x"]\nrate = { calls = 1, per_seconds = 60 }\n')
     for _ in range(5):
