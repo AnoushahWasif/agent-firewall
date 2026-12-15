@@ -269,7 +269,7 @@ def build_firewall(
         verdict = combine(
             d
             for d in (
-                policy.review_call(params.name, arguments, live.input_schema),
+                policy.review_call(params.name, arguments, live.input_schema, who[1]),
                 *leak_checks(policy.policy.rule_for(params.name), arguments, memory),
             )
             if d is not None

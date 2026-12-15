@@ -21,7 +21,8 @@ Rules (ids appear in the audit log):
   POL01 not allowed: the policy doesn't name the tool
   POL02 bad arguments: they don't fit the tool's own input schema, or they're too large
   POL03 argument rule: an argument breaks a rule in the policy (pattern, domains, length, choices)
-  POL04 rate limit: the tool was called too often in its window
+  POL04 rate limit: the tool was called too often in its window (by this client, when the
+        HTTP config names clients: each gets its own window)
   POL05 needs a person: the policy says every call to this tool is approved by hand
 """
 
@@ -223,21 +224,22 @@ def broken_argument_rule(tool: ToolPolicy, arguments: dict[str, Any]) -> Decisio
 
 
 class RateLimiter:
-    """Sliding window per tool, in memory. Only calls that go ahead are counted."""
+    """Sliding window per (client, tool), in memory. Only calls that go ahead are counted.
+    The client is None over stdio and with one shared HTTP token: one window per tool."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         self._clock = clock
-        self._seen: defaultdict[str, deque[float]] = defaultdict(deque)
+        self._seen: defaultdict[tuple[str | None, str], deque[float]] = defaultdict(deque)
 
-    def over(self, name: str, rate: Rate) -> bool:
+    def over(self, key: tuple[str | None, str], rate: Rate) -> bool:
         now = self._clock()
-        seen = self._seen[name]
+        seen = self._seen[key]
         while seen and seen[0] <= now - rate.per_seconds:
             seen.popleft()
         return len(seen) >= rate.calls
 
-    def count(self, name: str) -> None:
-        self._seen[name].append(self._clock())
+    def count(self, key: tuple[str | None, str]) -> None:
+        self._seen[key].append(self._clock())
 
 
 class PolicyEngine:
@@ -248,7 +250,11 @@ class PolicyEngine:
         self.limiter = RateLimiter(clock)
 
     def review_call(
-        self, name: str, arguments: dict[str, Any], input_schema: dict[str, Any]
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        input_schema: dict[str, Any],
+        client: str | None = None,
     ) -> Decision | None:
         tool = self.policy.rule_for(name)
         if tool is None:
@@ -256,9 +262,9 @@ class PolicyEngine:
         problem = bad_arguments(arguments, input_schema) or broken_argument_rule(tool, arguments)
         if problem:
             return problem
-        if tool.rate and self.limiter.over(name, tool.rate):
+        if tool.rate and self.limiter.over((client, name), tool.rate):
             return Decision(Verdict.BLOCK, "POL04", "the tool was called too often; try later")
-        self.limiter.count(name)
+        self.limiter.count((client, name))
         if tool.ask:
             return Decision(Verdict.ASK, "POL05", "the policy wants a person to approve this call")
         return None
