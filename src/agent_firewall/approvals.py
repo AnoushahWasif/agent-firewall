@@ -1,7 +1,8 @@
 """A person's yes or no for calls the firewall marks `ask`, through a folder.
 
-    approvals/pending/<id>.json   written by the firewall: the tool, the rule, the reason and
-                                  the arguments, so the person sees what they're approving
+    approvals/pending/<id>.json   written by the firewall: the tool, the rule, the reason, the
+                                  arguments and, over HTTP with named clients, which client
+                                  asked, so the person sees what they're approving
     approvals/answers/<id>        written by the person (`--approve ID` or `--deny ID`)
 
 The firewall waits for an answer up to a timeout, and no answer means no. Both files are
@@ -35,6 +36,7 @@ class Request:
     rule: str
     reason: str
     arguments: dict[str, Any]
+    client: str | None = None  # absent from files written before clients had names
 
 
 class Approvals:
@@ -52,10 +54,17 @@ class Approvals:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
 
-    async def ask(self, tool: str, rule: str, reason: str, arguments: dict[str, Any]) -> str:
+    async def ask(
+        self,
+        tool: str,
+        rule: str,
+        reason: str,
+        arguments: dict[str, Any],
+        client: str | None = None,
+    ) -> str:
         """ "approve", "deny" or "timeout": what happened to this call."""
         request = Request(
-            secrets.token_hex(8), round(time.time(), 3), tool, rule, reason, arguments
+            secrets.token_hex(8), round(time.time(), 3), tool, rule, reason, arguments, client
         )
         pending = self.pending / f"{request.id}.json"
         answer = self.answers / request.id
