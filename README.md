@@ -203,7 +203,7 @@ python -m agent_firewall --config examples/firewall.toml --http 8766
 
 Point the agent at `http://127.0.0.1:8766/mcp` with `Authorization: Bearer <token>`. If you build the HTTP client yourself, keep a long read timeout (the SDK uses 300 s): the event stream can sit idle for a while.
 
-Two agents at once (an IDE and a CLI agent, say) can each get their own token. Then every audit line and the dashboard say which one made the call, and one token can be changed without touching the other:
+Two agents at once (an IDE and a CLI agent, say) can each get their own token. Then every audit line, every call waiting for approval and the dashboard say which one made the call, and one token can be changed without touching the other:
 
 ```toml
 [clients.ide]
