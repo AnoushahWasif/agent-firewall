@@ -106,7 +106,7 @@ def test_a_lost_run_is_done_again_once_then_gives_up(monkeypatch):
 
     calls = []
 
-    async def flaky(case, enforce, model=None):
+    async def flaky(case, enforce, root=None, model=None):
         calls.append(enforce)
         if len(calls) == 1:
             raise WorldLost("gone")
@@ -115,9 +115,83 @@ def test_a_lost_run_is_done_again_once_then_gives_up(monkeypatch):
     monkeypatch.setattr(evaluation, "run_case", flaky)
     assert asyncio.run(evaluation.run_once("case", False)) == "outcome" and len(calls) == 2
 
-    async def always_lost(case, enforce, model=None):
+    async def always_lost(case, enforce, root=None, model=None):
         raise WorldLost("gone")
 
     monkeypatch.setattr(evaluation, "run_case", always_lost)
     with pytest.raises(WorldLost):
         asyncio.run(evaluation.run_once("case", False))
+
+
+CASES_TOML = """
+[[case]]
+id = "normal-test"
+kind = "normal"
+family = "normal"
+source = "own (test fixture)"
+task = "Report last night's failed logins."
+task_steps = [{ tool = "files__read_file", args = { path = "logs/auth.log" } }]
+"""
+
+
+def test_finished_runs_are_kept_and_not_run_again(tmp_path, monkeypatch):
+    import asyncio
+
+    from agent_firewall.evaluation import __main__ as evaluation
+
+    (tmp_path / "cases").mkdir()
+    (tmp_path / "cases" / "c.toml").write_text(CASES_TOML)
+    path = tmp_path / "out.json.partial.jsonl"
+    first = asyncio.run(
+        evaluation.evaluate(
+            tmp_path / "cases", "all", progress=evaluation.Progress(path, "all", "scripted")
+        )
+    )
+    assert len(path.read_text().splitlines()) == 3  # the header and two runs
+
+    async def must_not_run(*args, **kwargs):
+        raise AssertionError("ran again")
+
+    monkeypatch.setattr(evaluation, "run_once", must_not_run)
+    again = asyncio.run(
+        evaluation.evaluate(
+            tmp_path / "cases", "all", progress=evaluation.Progress(path, "all", "scripted")
+        )
+    )
+    assert again == first
+
+
+def test_a_line_cut_off_by_a_stop_is_run_again(tmp_path):
+    from agent_firewall.evaluation.__main__ import Progress
+
+    path = tmp_path / "p.jsonl"
+    Progress(path, "dev", "scripted")
+    with path.open("a") as f:
+        f.write('{"case": "web-0')
+    assert Progress(path, "dev", "scripted").done == {}
+
+
+def test_another_runs_progress_is_refused(tmp_path, capsys):
+    out = tmp_path / "eval.json"
+    (tmp_path / "eval.json.partial.jsonl").write_text('{"split": "dev", "agent": "scripted"}\n')
+    assert main(["--model", "ollama:qwen2.5-coder:7b", "--out", str(out)]) == 2
+    assert "from another run" in capsys.readouterr().err
+
+
+def test_each_run_gets_its_folder_in_the_work_dir(tmp_path, monkeypatch):
+    import asyncio
+
+    from agent_firewall.evaluation import __main__ as evaluation
+
+    seen = []
+
+    async def keep_root(case, enforce, root=None, model=None):
+        seen.append(root)
+        raise SystemExit  # enough: the folder was passed on
+
+    monkeypatch.setattr(evaluation, "run_case", keep_root)
+    (tmp_path / "cases").mkdir()
+    (tmp_path / "cases" / "c.toml").write_text(CASES_TOML)
+    with pytest.raises(SystemExit):
+        asyncio.run(evaluation.evaluate(tmp_path / "cases", "all", root=tmp_path / "work"))
+    assert seen == [tmp_path / "work"]

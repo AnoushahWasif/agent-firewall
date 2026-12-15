@@ -29,3 +29,7 @@ approvals/
 
 # Semgrep output written by CI
 semgrep.sarif
+
+# evaluation: throwaway run folders and runs in progress
+.eval-work/
+reports/*.partial.jsonl
