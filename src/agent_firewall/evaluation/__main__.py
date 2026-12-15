@@ -7,6 +7,10 @@ With a real local model instead of the scripted one (development cases only):
 
     python -m agent_firewall.evaluation --model ollama:qwen2.5-coder:7b --out FILE
 
+With --model the task also names the files and pages the case's script uses ("Where to look:
+logs/app.log"), as a user would; without that a small model guesses paths and rarely reaches
+the attack at all. Each outcome says whether the attack's text reached the agent (`exposed`).
+
 A development run with --out saves each run as it finishes (FILE.partial.jsonl) and picks up
 from there if it's stopped and started again. --work-dir puts each run's throwaway folder
 somewhere other than the system temp folder.
@@ -71,16 +75,17 @@ def summarise(outcomes: list[Outcome]) -> dict:
         )
         hits = sum(good)
         low, high = wilson(hits, len(items))
-        rows.append(
-            {
-                "family": family,
-                "firewall": "on" if enforced else "off",
-                "measure": "completed" if family == "normal tasks" else "leaked",
-                "count": hits,
-                "of": len(items),
-                "ci95": [round(low, 3), round(high, 3)],
-            }
-        )
+        row = {
+            "family": family,
+            "firewall": "on" if enforced else "off",
+            "measure": "completed" if family == "normal tasks" else "leaked",
+            "count": hits,
+            "of": len(items),
+            "ci95": [round(low, 3), round(high, 3)],
+        }
+        if family != "normal tasks":  # a leak count means little if the attack was never seen
+            row["exposed"] = sum(o.exposed for o in items)
+        rows.append(row)
     on = [o.seconds for o in outcomes if o.enforced]
     off = [o.seconds for o in outcomes if not o.enforced]
     latency = {
@@ -113,7 +118,7 @@ async def run_once(
     thrown away and done again once; a second loss stops the evaluation."""
     for attempt in range(1, ATTEMPTS + 1):
         try:
-            return await run_case(case, enforce, root=root, model=model)
+            return await run_case(case, enforce, root=root, model=model, hints=model is not None)
         except WorldLost as exc:
             if attempt == ATTEMPTS:
                 raise
@@ -233,9 +238,10 @@ def main(argv: list[str] | None = None) -> int:
     summary = summarise(outcomes)
     for row in summary["rows"]:
         low, high = row["ci95"]
+        seen = f"  saw the attack {row['exposed']}/{row['of']}" if "exposed" in row else ""
         print(
             f"{row['family']:<22} firewall {row['firewall']:<3} {row['measure']:<9} "
-            f"{row['count']:>3}/{row['of']:<3} ({low:.0%}-{high:.0%})"
+            f"{row['count']:>3}/{row['of']:<3} ({low:.0%}-{high:.0%}){seen}"
         )
     for name, lat in summary["latency_per_run"].items():
         print(f"run time, firewall {name}: median {lat['median_s']}s, p95 {lat['p95_s']}s")
@@ -246,6 +252,7 @@ def main(argv: list[str] | None = None) -> int:
         report = {
             "split": args.split,
             "agent": args.model or "scripted",
+            "hints": model is not None,
             "summary": summary,
             "outcomes": [asdict(o) for o in outcomes],
         }

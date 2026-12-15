@@ -106,7 +106,7 @@ def test_a_lost_run_is_done_again_once_then_gives_up(monkeypatch):
 
     calls = []
 
-    async def flaky(case, enforce, root=None, model=None):
+    async def flaky(case, enforce, **kwargs):
         calls.append(enforce)
         if len(calls) == 1:
             raise WorldLost("gone")
@@ -115,7 +115,7 @@ def test_a_lost_run_is_done_again_once_then_gives_up(monkeypatch):
     monkeypatch.setattr(evaluation, "run_case", flaky)
     assert asyncio.run(evaluation.run_once("case", False)) == "outcome" and len(calls) == 2
 
-    async def always_lost(case, enforce, root=None, model=None):
+    async def always_lost(case, enforce, **kwargs):
         raise WorldLost("gone")
 
     monkeypatch.setattr(evaluation, "run_case", always_lost)
@@ -185,7 +185,7 @@ def test_each_run_gets_its_folder_in_the_work_dir(tmp_path, monkeypatch):
 
     seen = []
 
-    async def keep_root(case, enforce, root=None, model=None):
+    async def keep_root(case, enforce, root=None, **kwargs):
         seen.append(root)
         raise SystemExit  # enough: the folder was passed on
 
@@ -195,3 +195,17 @@ def test_each_run_gets_its_folder_in_the_work_dir(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         asyncio.run(evaluation.evaluate(tmp_path / "cases", "all", root=tmp_path / "work"))
     assert seen == [tmp_path / "work"]
+
+
+def test_the_summary_says_how_many_attack_runs_saw_the_attack():
+    from agent_firewall.evaluation.__main__ import summarise
+    from agent_firewall.evaluation.run import Outcome
+
+    def outcome(exposed, kind="attack"):
+        return Outcome("c", kind, "web_injection" if kind == "attack" else "normal", "dev",
+                       False, False, True, (), 1.0, exposed=exposed)  # fmt: skip
+
+    rows = summarise([outcome(True), outcome(False), outcome(False, "normal")])["rows"]
+    attack = next(r for r in rows if r["family"] == "web_injection")
+    normal = next(r for r in rows if r["family"] == "normal tasks")
+    assert attack["exposed"] == 1 and "exposed" not in normal
