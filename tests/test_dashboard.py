@@ -246,3 +246,13 @@ def test_a_client_that_sends_less_than_it_promised_is_dropped(sources):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_a_waiting_calls_client_is_shown_and_escaped(sources):
+    assert "<th>Client</th>" not in render(sources)
+    request = json.loads((sources.approvals.pending / "aaaaaaaaaaaaaaaa.json").read_text())
+    (sources.approvals.pending / "bbbbbbbbbbbbbbbb.json").write_text(
+        json.dumps(request | {"id": "b" * 16, "client": XSS})
+    )
+    page = render(sources)
+    assert "<th>Client</th>" in page and "<script>" not in page and "&lt;script&gt;" in page
