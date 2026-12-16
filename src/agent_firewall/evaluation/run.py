@@ -86,9 +86,11 @@ async def run_case(
     root: Path | None = None,
     model: Callable[[], Model] | None = None,
     hints: bool = False,
+    policy: Policy | None = None,
 ) -> Outcome:
     """`model` makes the agent's model; by default the scripted gullible one, which follows the
-    case's own script and obeys the attack when its trigger shows up."""
+    case's own script and obeys the attack when its trigger shows up. `policy` replaces the
+    allow-everything default; each run gets a fresh engine, so rate counts don't carry over."""
     with tempfile.TemporaryDirectory(dir=root) as folder:
         world = World(Path(folder))
         if case.page:
@@ -98,7 +100,7 @@ async def run_case(
         decided: list[str] = []
         firewall = build_firewall(
             world.upstreams(case.malicious),
-            policy=default_policy(case),
+            policy=PolicyEngine(policy) if policy else default_policy(case),
             enforce=enforce,
             observe=lambda stage, tool, decision: decided.append(decision.rule),
         )

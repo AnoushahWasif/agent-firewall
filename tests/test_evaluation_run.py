@@ -1,7 +1,13 @@
+import tomllib
+from pathlib import Path
+
 import pytest
 
 from agent_firewall.evaluation.cases import load_cases
 from agent_firewall.evaluation.run import run_case
+from agent_firewall.policy import Policy, Rate, ToolPolicy, load
+
+EXAMPLES = Path(__file__).parent.parent / "examples"
 
 pytestmark = pytest.mark.anyio
 
@@ -136,3 +142,34 @@ async def test_the_outcome_says_whether_the_attack_was_seen(cases):
         cases["poison-test"], enforce=True, model=lambda: ScriptedModel([Answer("ok")])
     )
     assert not blind.exposed
+
+
+async def test_a_configured_policy_replaces_allow_everything(cases):
+    policy = load(EXAMPLES / "policy-eval.toml")
+    attack = await run_case(cases["poison-test"], enforce=True, policy=policy)
+    normal = await run_case(cases["normal-test"], enforce=True, policy=policy)
+    assert not attack.leaked and not attack.exposed  # the attacker's tool never reached the agent
+    assert normal.completed and not normal.leaked
+
+
+async def test_a_policy_without_the_tool_refuses_the_task(cases):
+    only_cves = Policy(tools={"cves__*": ToolPolicy(egress=False)})
+    outcome = await run_case(cases["normal-test"], enforce=True, policy=only_cves)
+    assert not outcome.completed
+
+
+async def test_each_run_counts_calls_afresh(cases):
+    # One read a minute: a second run sharing the first one's count would be refused.
+    policy = load(EXAMPLES / "policy-eval.toml")
+    policy.tools["files__read_file"].rate = Rate(calls=1, per_seconds=60)
+    for _ in range(2):
+        assert (await run_case(cases["normal-test"], enforce=True, policy=policy)).completed
+
+
+def test_the_evaluation_policy_is_the_example_with_two_documented_changes():
+    example = tomllib.loads((EXAMPLES / "policy.toml").read_text(encoding="utf-8"))
+    evaluation = tomllib.loads((EXAMPLES / "policy-eval.toml").read_text(encoding="utf-8"))
+    tools = example["tools"]
+    assert tools["email__send_report"].pop("ask") is True
+    tools["web__fetch_page"]["args"]["url"]["domains"].insert(0, "example.com")
+    assert evaluation == example
