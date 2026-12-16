@@ -13,13 +13,15 @@ The hash key is random per session, so the memory can't be checked against a lis
 afterwards. It holds at most MAX_FINGERPRINTS fingerprints and MAX_WINDOWS pieces, kept apart
 so a file full of hashes can't push out the shingles. When full, the tool result holding the
 most loses its oldest first, so a flood of big pages trims itself, not the small file read
-before it.
+before it. With named HTTP clients, the client holding the most gives way first, so one
+client's flood can't push out what another one read; a copy is still caught whichever client
+read the original.
 """
 
 import hashlib
 import os
 import re
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable, Iterable, Iterator
 
 SHINGLE_WORDS = 8
@@ -49,51 +51,69 @@ def _windows(token: str):
 
 
 class _Store:
-    """Fingerprints grouped by the tool result they came from."""
+    """Fingerprints grouped by the tool result they came from, and by the client that read it.
+    When full, the client holding the most gives way first, and within it the biggest result:
+    one client's flood trims its own memory, not what another client read."""
 
     def __init__(self, limit: Callable[[], int]) -> None:
         self._limit = limit
-        self._owner: dict[bytes, int] = {}
-        self._groups: dict[int, OrderedDict[bytes, None]] = {}
+        self._where: dict[bytes, tuple[str | None, int]] = {}
+        self._groups: dict[str | None, dict[int, OrderedDict[bytes, None]]] = {}
+        self._held: Counter[str | None] = Counter()
         self._next = 0
 
     def __len__(self) -> int:
-        return len(self._owner)
+        return len(self._where)
 
     def __iter__(self) -> Iterator[bytes]:
-        return iter(self._owner)
+        return iter(self._where)
 
     def __contains__(self, fingerprint: object) -> bool:
-        return fingerprint in self._owner
+        return fingerprint in self._where
 
-    def add(self, fingerprints: Iterable[bytes]) -> None:
+    def held_by(self, client: str | None) -> int:
+        return self._held[client]
+
+    def _drop(self, client: str | None, gid: int, f: bytes) -> None:
+        group = self._groups[client][gid]
+        del group[f]
+        self._held[client] -= 1
+        if not group:
+            del self._groups[client][gid]
+            if not self._groups[client]:
+                del self._groups[client]
+                del self._held[client]
+
+    def add(self, fingerprints: Iterable[bytes], client: str | None = None) -> None:
         """One tool result's fingerprints. One seen before now belongs to this result."""
         group: OrderedDict[bytes, None] = OrderedDict()
         gid = self._next
         self._next += 1
         for f in fingerprints:
-            old = self._owner.get(f)
-            if old is not None and old != gid:
-                del self._groups[old][f]
-                if not self._groups[old]:
-                    del self._groups[old]
-            self._owner[f] = gid
+            old = self._where.get(f)
+            if old == (client, gid):
+                continue
+            if old is not None:
+                self._drop(*old, f)
+            self._where[f] = (client, gid)
             group[f] = None
         if group:
-            self._groups[gid] = group
+            self._groups.setdefault(client, {})[gid] = group
+            self._held[client] += len(group)
         self._evict()
 
     def _evict(self) -> None:
-        excess = len(self._owner) - self._limit()
+        excess = len(self._where) - self._limit()
         while excess > 0:
-            biggest = max(self._groups, key=lambda g: len(self._groups[g]))
-            group = self._groups[biggest]
+            client = max(self._held, key=self._held.__getitem__)
+            groups = self._groups[client]
+            biggest = max(groups, key=lambda g: len(groups[g]))
+            group = groups[biggest]
             for _ in range(min(excess, len(group))):
-                f, _ = group.popitem(last=False)
-                del self._owner[f]
+                f = next(iter(group))
+                del self._where[f]
+                self._drop(client, biggest, f)
                 excess -= 1
-            if not group:
-                del self._groups[biggest]
 
 
 class OutputMemory:
@@ -123,14 +143,19 @@ class OutputMemory:
         }
         return prints
 
-    def remember(self, text: str) -> None:
-        self._seen.add(self._fingerprints(text))
+    def remember(self, text: str, client: str | None = None) -> None:
+        """`client` is who read it (a named HTTP client, or None): it decides whose share a
+        flood eats into. Copies are still checked against everything, whoever read it."""
+        self._seen.add(self._fingerprints(text), client)
         low, high = PIECE_TOKEN
         self._windows.add(
-            self._hash("w:" + piece)
-            for token in RARE_TOKEN.findall(text[:MAX_TEXT_CHARS])
-            if low <= len(token) <= high
-            for piece in _windows(token)
+            (
+                self._hash("w:" + piece)
+                for token in RARE_TOKEN.findall(text[:MAX_TEXT_CHARS])
+                if low <= len(token) <= high
+                for piece in _windows(token)
+            ),
+            client,
         )
 
     def copied(self, text: str) -> int:
