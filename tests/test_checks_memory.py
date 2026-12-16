@@ -155,3 +155,48 @@ def test_eviction_stays_fast_with_many_results():
         mem.remember(_page(seed, 40_000))
     assert len(mem) == memory.MAX_FINGERPRINTS
     assert time.perf_counter() - start < 5.0
+
+
+def test_one_clients_flood_cannot_crowd_out_another_clients_secret(monkeypatch):
+    # The gap above, closed between clients: "b" fills the memory with tiny results.
+    monkeypatch.setattr(memory, "MAX_FINGERPRINTS", 100)
+    mem = OutputMemory()
+    mem.remember(KEY, "ide")
+    for i in range(200):
+        mem.remember(f"tok{i:020d}", "bot")
+    assert mem.copied(KEY) > 0
+    assert len(mem) == 100
+
+
+def test_a_copy_is_caught_whichever_client_read_the_original():
+    mem = OutputMemory()
+    mem.remember(LOG, "ide")
+    mem.remember(KEY, None)
+    assert mem.copied(LOG) > 0 and mem.copied(KEY) > 0
+
+
+def test_the_client_holding_the_most_gives_way_first(monkeypatch):
+    monkeypatch.setattr(memory, "MAX_FINGERPRINTS", 1_000)
+    mem = OutputMemory()
+    mem.remember(_page(1, 400), "ide")
+    mem.remember(_page(2, 400), "bot")
+    mem.remember(_page(3, 400), "bot")  # bot now holds about 800 of 1,193
+    assert mem._seen.held_by("ide") == 400 - memory.SHINGLE_WORDS + 1
+    assert mem._seen.held_by("bot") == 1_000 - mem._seen.held_by("ide")
+
+
+def test_pieces_are_shared_out_by_client_too(monkeypatch):
+    monkeypatch.setattr(memory, "MAX_WINDOWS", 60)
+    mem = OutputMemory()
+    mem.remember(f"key={GH_TOKEN_VALUE}", "ide")  # about 30 pieces
+    for i in range(40):  # 2 pieces each, 80 in all
+        mem.remember(f"k{i:030d}z", "bot")
+    assert mem.copied_piece(GH_TOKEN_VALUE[10:20])
+    assert len(mem._windows) == 60
+
+
+def test_a_result_seen_again_by_another_client_moves_to_that_client():
+    mem = OutputMemory()
+    mem.remember(LOG, "ide")
+    mem.remember(LOG, "bot")
+    assert mem._seen.held_by("ide") == 0 and mem._seen.held_by("bot") > 0
