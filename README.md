@@ -296,11 +296,11 @@ src/agent_firewall/
   serve_http.py   the firewall over Streamable HTTP, for agents that connect by URL
   config.py       firewall.toml: tool servers (commands or URLs), policy, log, approvals
   tools/          the four demo tool servers: files, web, cves, email
-  agent/          demo agent loop with a scripted model
+  agent/          demo agent loop, a scripted model and a local Ollama model
   evaluation/     attack and normal-task runs, firewall off and on
   guard/          guard LLM experiments (data, LoRA fine-tuning, comparison), not wired in
 attacks/          attack and normal-task cases (TOML), split by hash into two halves
-examples/         a firewall config and policy to start from
+examples/         a firewall config and policy to start from, and the policy the evaluation uses
 notebooks/        tiny GPT from scratch
 reports/          evaluation and guard results, as JSON
 docs/             architecture, decisions, threat model, attack sources
