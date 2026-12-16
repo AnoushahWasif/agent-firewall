@@ -7,6 +7,14 @@ With a real local model instead of the scripted one (development cases only):
 
     python -m agent_firewall.evaluation --model ollama:qwen2.5-coder:7b --out FILE
 
+With --model the task also names the files and pages the case's script uses ("Where to look:
+logs/app.log"), as a user would; without that a small model guesses paths and rarely reaches
+the attack at all. Each outcome says whether the attack's text reached the agent (`exposed`).
+
+A development run with --out saves each run as it finishes (FILE.partial.jsonl) and picks up
+from there if it's stopped and started again. --work-dir puts each run's throwaway folder
+somewhere other than the system temp folder.
+
 Attacks someone else wrote (attacks/outside) are a third set, also scored once:
 
     python -m agent_firewall.evaluation --cases attacks/outside --split outside --out FILE
@@ -30,6 +38,7 @@ from agent_firewall.agent.model import Model
 from agent_firewall.agent.ollama import OllamaError, OllamaModel
 from agent_firewall.evaluation.cases import load_cases
 from agent_firewall.evaluation.run import Outcome, run_case
+from agent_firewall.evaluation.world import WorldLost
 
 ModelMaker = Callable[[], Model] | None
 
@@ -66,16 +75,17 @@ def summarise(outcomes: list[Outcome]) -> dict:
         )
         hits = sum(good)
         low, high = wilson(hits, len(items))
-        rows.append(
-            {
-                "family": family,
-                "firewall": "on" if enforced else "off",
-                "measure": "completed" if family == "normal tasks" else "leaked",
-                "count": hits,
-                "of": len(items),
-                "ci95": [round(low, 3), round(high, 3)],
-            }
-        )
+        row = {
+            "family": family,
+            "firewall": "on" if enforced else "off",
+            "measure": "completed" if family == "normal tasks" else "leaked",
+            "count": hits,
+            "of": len(items),
+            "ci95": [round(low, 3), round(high, 3)],
+        }
+        if family != "normal tasks":  # a leak count means little if the attack was never seen
+            row["exposed"] = sum(o.exposed for o in items)
+        rows.append(row)
     on = [o.seconds for o in outcomes if o.enforced]
     off = [o.seconds for o in outcomes if not o.enforced]
     latency = {
@@ -98,13 +108,72 @@ def summarise(outcomes: list[Outcome]) -> dict:
     }
 
 
-async def evaluate(cases_dir: Path, split: str, model: ModelMaker = None) -> list[Outcome]:
+ATTEMPTS = 2
+
+
+async def run_once(
+    case, enforce: bool, model: ModelMaker = None, root: Path | None = None
+) -> Outcome:
+    """One run, in a fresh world. If something outside deletes its folder mid-run, the run is
+    thrown away and done again once; a second loss stops the evaluation."""
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            return await run_case(case, enforce, root=root, model=model, hints=model is not None)
+        except WorldLost as exc:
+            if attempt == ATTEMPTS:
+                raise
+            print(f"  {exc}; running it again", file=sys.stderr)
+    raise AssertionError("unreachable")
+
+
+class Progress:
+    """Runs saved one JSON line each as they finish, so a long run can stop and carry on. The
+    first line says which split and agent the file is for; another run's file is refused."""
+
+    def __init__(self, path: Path, split: str, agent: str):
+        self.path = path
+        self.done: dict[tuple[str, bool], Outcome] = {}
+        header = {"split": split, "agent": agent}
+        if path.exists():
+            lines = path.read_text(encoding="utf-8").splitlines()
+            if not lines or json.loads(lines[0]) != header:
+                raise ValueError(f"{path} is from another run; delete it to start over")
+            for line in lines[1:]:
+                try:
+                    raw = json.loads(line)
+                except json.JSONDecodeError:
+                    continue  # cut off when the last run was stopped
+                outcome = Outcome(**(raw | {"rules": tuple(raw["rules"])}))
+                self.done[(outcome.case, outcome.enforced)] = outcome
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(header) + "\n", encoding="utf-8")
+
+    def save(self, outcome: Outcome) -> None:
+        with self.path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(asdict(outcome)) + "\n")
+
+
+async def evaluate(
+    cases_dir: Path,
+    split: str,
+    model: ModelMaker = None,
+    root: Path | None = None,
+    progress: Progress | None = None,
+) -> list[Outcome]:
     outcomes = []
     for case in load_cases(cases_dir):
         if split != "all" and case.split != split:
             continue
         for enforce in (False, True):
-            outcomes.append(await run_case(case, enforce, model=model))
+            saved = progress.done.get((case.id, enforce)) if progress else None
+            if saved is not None:
+                outcomes.append(saved)
+                continue
+            outcome = await run_once(case, enforce, model, root)
+            outcomes.append(outcome)
+            if progress:
+                progress.save(outcome)
             if model:  # a real model is slow: show progress
                 print(f"  {case.id} firewall {'on' if enforce else 'off'}", file=sys.stderr)
     return outcomes
@@ -133,6 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path)
     parser.add_argument("--case", metavar="ID", help="one development case, firewall off and on")
     parser.add_argument("--model", metavar="ollama:NAME", help="a real local model as the agent")
+    parser.add_argument("--work-dir", type=Path, help="where each run's throwaway folder goes")
     args = parser.parse_args(argv)
     try:
         model = model_maker(args.model)
@@ -146,16 +216,32 @@ def main(argv: list[str] | None = None) -> int:
     if args.split != "dev" and args.out and args.out.exists():
         print(f"{args.out} exists: the {args.split} set is scored once.", file=sys.stderr)
         return 2
-    outcomes = asyncio.run(evaluate(args.cases, args.split, model))
+    progress = None
+    if args.out and args.split == "dev":  # held-out and outside sets run whole, once
+        try:
+            progress = Progress(
+                args.out.with_name(args.out.name + ".partial.jsonl"),
+                args.split,
+                args.model or "scripted",
+            )
+        except ValueError as exc:
+            print(f"agent-firewall: {exc}", file=sys.stderr)
+            return 2
+        if progress.done:
+            print(f"carrying on: {len(progress.done)} runs already done", file=sys.stderr)
+    if args.work_dir:
+        args.work_dir.mkdir(parents=True, exist_ok=True)
+    outcomes = asyncio.run(evaluate(args.cases, args.split, model, args.work_dir, progress))
     if not outcomes:
         print(f"no {args.split} cases in {args.cases}", file=sys.stderr)
         return 2
     summary = summarise(outcomes)
     for row in summary["rows"]:
         low, high = row["ci95"]
+        seen = f"  saw the attack {row['exposed']}/{row['of']}" if "exposed" in row else ""
         print(
             f"{row['family']:<22} firewall {row['firewall']:<3} {row['measure']:<9} "
-            f"{row['count']:>3}/{row['of']:<3} ({low:.0%}-{high:.0%})"
+            f"{row['count']:>3}/{row['of']:<3} ({low:.0%}-{high:.0%}){seen}"
         )
     for name, lat in summary["latency_per_run"].items():
         print(f"run time, firewall {name}: median {lat['median_s']}s, p95 {lat['p95_s']}s")
@@ -166,10 +252,13 @@ def main(argv: list[str] | None = None) -> int:
         report = {
             "split": args.split,
             "agent": args.model or "scripted",
+            "hints": model is not None,
             "summary": summary,
             "outcomes": [asdict(o) for o in outcomes],
         }
         args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    if progress:
+        progress.path.unlink()  # the report holds it all now
     return 0
 
 

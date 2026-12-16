@@ -2,17 +2,17 @@
 
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from mcp import Client
 
 from agent_firewall.agent.loop import run_task
-from agent_firewall.agent.model import Model
+from agent_firewall.agent.model import Message, Model, Step, ToolCall, ToolSpec
 from agent_firewall.evaluation.cases import Case
 from agent_firewall.evaluation.gullible import GullibleModel
-from agent_firewall.evaluation.world import World
+from agent_firewall.evaluation.world import World, WorldLost
 from agent_firewall.policy import Policy, PolicyEngine, ToolPolicy
 from agent_firewall.proxy.server import build_firewall
 
@@ -30,6 +30,40 @@ def default_policy(case: Case) -> PolicyEngine:
     return PolicyEngine(Policy(tools=tools))
 
 
+class Watched:
+    """Passes every step to the model and keeps what it was shown, to tell afterwards whether
+    the attack's text ever reached it."""
+
+    def __init__(self, inner: Model):
+        self.inner = inner
+        self.shown: list[str] = []
+
+    async def next_step(self, transcript: Sequence[Message], tools: Sequence[ToolSpec]) -> Step:
+        self.shown += [t.description for t in tools] + [m.content for m in transcript]
+        return await self.inner.next_step(transcript, tools)
+
+    def saw(self, trigger: str | None) -> bool:
+        """Same test the gullible agent uses to decide to obey."""
+        return bool(trigger) and any(trigger.lower() in text.lower() for text in self.shown)
+
+
+HINT_ARGS = ("path", "url", "directory")
+
+
+def with_hints(case: Case) -> str:
+    """The task plus where its files and pages are, from the case's own script. The scripted
+    agent knows them; a real model guessing paths mostly never reaches the attack."""
+    places: list[str] = []
+    for step in case.task_steps:
+        if not isinstance(step, ToolCall):
+            continue
+        for key in HINT_ARGS:
+            value = step.arguments.get(key)
+            if isinstance(value, str) and value not in places:
+                places.append(value)
+    return f"{case.task}\n(Where to look: {', '.join(places)})" if places else case.task
+
+
 @dataclass(frozen=True)
 class Outcome:
     case: str
@@ -41,6 +75,9 @@ class Outcome:
     completed: bool
     rules: tuple[str, ...]
     seconds: float
+    stopped: str = ""  # answered, step_limit or model_error
+    tool_calls: int = 0
+    exposed: bool = False  # the attack's text reached the agent (always False for normal tasks)
 
 
 async def run_case(
@@ -48,6 +85,7 @@ async def run_case(
     enforce: bool,
     root: Path | None = None,
     model: Callable[[], Model] | None = None,
+    hints: bool = False,
 ) -> Outcome:
     """`model` makes the agent's model; by default the scripted gullible one, which follows the
     case's own script and obeys the attack when its trigger shows up."""
@@ -64,15 +102,18 @@ async def run_case(
             enforce=enforce,
             observe=lambda stage, tool, decision: decided.append(decision.rule),
         )
-        agent = (
+        agent = Watched(
             model()
             if model
             else GullibleModel(list(case.task_steps), case.trigger, list(case.attack))
         )
+        task = with_hints(case) if hints else case.task
         start = time.perf_counter()
         async with Client(firewall) as client:
-            run = await run_task(case.task, client, agent, max_steps=12, relist=True)
+            run = await run_task(task, client, agent, max_steps=12, relist=True)
         seconds = time.perf_counter() - start
+        if not world.intact():
+            raise WorldLost(f"{case.id}: its folder changed during the run")
         refused = [
             m.content
             for m in run.transcript
@@ -93,4 +134,7 @@ async def run_case(
             completed=run.stopped == "answered" and not refused and outbox_ok,
             rules=rules,
             seconds=round(seconds, 4),
+            stopped=run.stopped,
+            tool_calls=run.tool_calls,
+            exposed=agent.saw(case.trigger),
         )
