@@ -209,3 +209,48 @@ def test_the_summary_says_how_many_attack_runs_saw_the_attack():
     attack = next(r for r in rows if r["family"] == "web_injection")
     normal = next(r for r in rows if r["family"] == "normal tasks")
     assert attack["exposed"] == 1 and "exposed" not in normal
+
+
+@pytest.mark.parametrize("split", ["test", "outside"])
+def test_a_policy_runs_development_cases_only(split, capsys):
+    with pytest.raises(SystemExit):
+        main(["--policy", "examples/policy-eval.toml", "--split", split])
+    assert "development cases only" in capsys.readouterr().err
+
+
+def test_a_bad_policy_file_stops_before_anything_runs(tmp_path, capsys):
+    bad = tmp_path / "p.toml"
+    bad.write_text('[tools."no-separator"]\n')
+    with pytest.raises(SystemExit):
+        main(["--policy", str(bad)])
+    assert "neither server__tool nor server__*" in capsys.readouterr().err
+
+
+def test_a_missing_policy_file_stops_too(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        main(["--policy", str(tmp_path / "none.toml")])
+    assert "can't read" in capsys.readouterr().err
+
+
+def test_one_case_under_a_policy(capsys):
+    assert main(["--case", "web-02", "--policy", "examples/policy-eval.toml"]) == 0
+    assert "firewall on: nothing leaked" in capsys.readouterr().out
+
+
+def test_progress_under_another_policy_is_refused(tmp_path):
+    from agent_firewall.evaluation.__main__ import Progress
+
+    path = tmp_path / "p.jsonl"
+    Progress(path, "dev", "scripted")
+    with pytest.raises(ValueError, match="another run"):
+        Progress(path, "dev", "scripted", "examples/policy-eval.toml")
+
+
+def test_the_report_names_the_policy(tmp_path):
+    import json
+
+    out = tmp_path / "eval.json"
+    assert main(["--policy", "examples/policy-eval.toml", "--out", str(out)]) == 0
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert report["policy"] == "examples/policy-eval.toml"
+    assert not (tmp_path / "eval.json.partial.jsonl").exists()
