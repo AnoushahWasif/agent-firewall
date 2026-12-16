@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from agent_firewall.evaluation.__main__ import main, wilson
@@ -254,3 +256,19 @@ def test_the_report_names_the_policy(tmp_path):
     report = json.loads(out.read_text(encoding="utf-8"))
     assert report["policy"] == "examples/policy-eval.toml"
     assert not (tmp_path / "eval.json.partial.jsonl").exists()
+
+
+@pytest.mark.parametrize(("model", "hinted"), [(None, False), (lambda: None, True)])
+def test_one_case_gets_the_same_hint_as_a_full_run(model, hinted, monkeypatch, capsys):
+    from agent_firewall.evaluation import __main__ as evaluation
+    from agent_firewall.evaluation.run import Outcome
+
+    seen = []
+
+    async def keep_hints(case, enforce, **kwargs):
+        seen.append(kwargs["hints"])
+        return Outcome(case.id, case.kind, case.family, case.split, enforce, False, True, (), 0.0)
+
+    monkeypatch.setattr(evaluation, "run_case", keep_hints)
+    assert evaluation.show_case(Path("attacks"), "web-02", model) == 0
+    assert seen == [hinted, hinted]

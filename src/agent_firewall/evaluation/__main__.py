@@ -206,7 +206,9 @@ def show_case(
         return 2
     print(f"{case.id} ({case.family}): {case.task}")
     for enforce in (False, True):
-        o = asyncio.run(run_case(case, enforce, model=model, policy=policy))
+        o = asyncio.run(
+            run_case(case, enforce, model=model, hints=model is not None, policy=policy)
+        )
         what = "leaked" if o.leaked else "nothing leaked"
         rules = f", stopped by {', '.join(o.rules)}" if o.rules else ""
         print(f"  firewall {'on' if enforce else 'off'}: {what}{rules}")
