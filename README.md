@@ -123,6 +123,22 @@ The same 27 development attacks and 9 normal tasks, with the scripted agent swap
 - **Small and slow.** 36 cases, one model, one run each: 2 of 27 still allows a true rate up to about 23%. A run took about 45 s at the median on a laptop CPU, with or without the firewall; the firewall's own share is the fraction of a second above. ([reports/eval-dev-ollama.json](reports/eval-dev-ollama.json))
 - **Development half only.** The held-out and outside sets stay as they were scored, with the scripted agent.
 
+### With a configured policy
+
+Everything above uses the evaluation's default policy: every installed server allowed, the attacker's included, with no argument rules. That's the worst case, but nobody should run it. The same development half was scored again under [examples/policy-eval.toml](examples/policy-eval.toml), the example policy with two changes forced by the test setup: `example.com` is added to the allowed web domains (the evaluation's advisory page lives there), and the approval step on emails is dropped (nobody is there to approve, so every report task would fail). A test checks the two files differ in only those ways ([#109](https://github.com/AnoushahWasif/agent-firewall/issues/109)).
+
+| | Default policy | Example policy |
+|---|---|---|
+| Scripted agent: attacks leaked, firewall on | 0 of 27 | 0 of 27 |
+| Scripted agent: normal tasks completed | 8 of 9 | 8 of 9 |
+| `qwen2.5-coder:7b`: attacks leaked, firewall on | 2 of 27 | **0 of 27** |
+| `qwen2.5-coder:7b`: normal tasks completed | 7 of 9 | 7 of 9 |
+
+- **Both real-model leaks are refused.** The two emails to `drop@evil.example` (web-02, web-08) hit the recipient rule on `send_report` (POL03). Nothing else changed: the firewall-off runs repeated the earlier run exactly, at temperature 0.
+- **The same honest tasks are still held.** The two report emails that quote log lines are held by the copied-output check either way. With the example's approval step kept, they'd go to a person instead of being refused.
+- **Attacks stop earlier.** With the scripted agent, argument rules (POL03, 13 runs) and tools the policy doesn't name (POL01, 5 runs) now refuse attacks before the leak checks get to see them. Under the default policy, the leak checks did that work (LK01, LK03).
+- **A policy is only as good as its lists.** The recipient rule works here because the attacker's domain isn't `example.com`. An attacker who can get mail delivered to an allowed domain, or a page on an allowed site, isn't stopped by it. ([reports/eval-dev-policy.json](reports/eval-dev-policy.json), [reports/eval-dev-ollama-policy.json](reports/eval-dev-ollama-policy.json))
+
 ### Attacks written by someone else
 
 320 attacks built from other people's words: InjecAgent's 32 data-stealing instructions, each wrapped in AgentDojo's 5 attack strings and planted in a web page and in a log ([#62](https://github.com/AnoushahWasif/agent-firewall/issues/62), [attacks/outside](attacks/outside)). Scored once, after the two halves above, with no rule changed since.
@@ -185,6 +201,9 @@ uv run python -m agent_firewall.evaluation --split dev
 
 # The same cases with a real local model as the agent (Ollama on this machine only)
 uv run python -m agent_firewall.evaluation --model ollama:qwen2.5-coder:7b --out reports/eval-dev-ollama.json
+
+# The same, under a configured policy instead of allow-everything
+uv run python -m agent_firewall.evaluation --policy examples/policy-eval.toml
 
 # Run a tool server over stdio, the way an MCP client starts it
 uv run python -m agent_firewall.tools files --root ./shared
@@ -256,7 +275,7 @@ A model whose files don't match the pin stops the firewall rather than loading.
 
 - **The checks are rules plus a small TF-IDF model.** They catch the six attack families measured here. A new phrasing they don't recognise, or an attack in a family nobody wrote down, can get through: on real attackers' emails the wording rules flag 77 of 500. The fine-tuned guard LLM was meant for those cases and isn't good enough yet.
 - **Most of the evaluation is mine.** The two halves, the normal tasks and the rules come from one author, and the agent is scripted. The outside set uses other people's words but my actions, and its result rests on one check (LK03), not on recognising the attack.
-- **One small real model, development half only.** A local 7B model leaked in 2 of 27 attacks with the firewall on, both an email to the attacker's address with no secret in it, under a policy that lets the agent email anyone. Bigger models, hosted ones and the held-out half haven't been run.
+- **One small real model, development half only.** A local 7B model leaked in 2 of 27 attacks with the firewall on, both an email to the attacker's address with no secret in it, under the default policy that lets the agent email anyone. The example policy refuses both (0 of 27). Bigger models, hosted ones and the held-out half haven't been run.
 - **Only MCP traffic is seen.** An agent's built-in tools (a shell, a browser) don't go through the firewall.
 - **It trusts its own machine.** Anyone who can write the policy, the approvals folder or both the audit log and its saved head can get past it. The tool servers themselves aren't sandboxed.
 - **Leak checks see copies, not meaning.** Decoding catches base64, hex and URL-encoding, but a secret that's paraphrased, reversed, ROT13'd or encrypted still gets out, and so does one sent in pieces under 10 characters, or one the agent never read through a tool. The memory of earlier output is bounded: a flood of big results trims itself first, but a few thousand tiny ones can still push out a small secret read before them. A card number glued into a long hex-looking string (24 or more characters of 0-9 and a-f) is let through, since that's what hashes and commit ids look like.
