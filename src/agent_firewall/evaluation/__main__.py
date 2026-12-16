@@ -11,6 +11,11 @@ With --model the task also names the files and pages the case's script uses ("Wh
 logs/app.log"), as a user would; without that a small model guesses paths and rarely reaches
 the attack at all. Each outcome says whether the attack's text reached the agent (`exposed`).
 
+--policy FILE scores the development half under that policy instead of the default, which
+allows every installed server, the attacker's included, with no argument rules:
+
+    python -m agent_firewall.evaluation --policy examples/policy-eval.toml --out FILE
+
 A development run with --out saves each run as it finishes (FILE.partial.jsonl) and picks up
 from there if it's stopped and started again. --work-dir puts each run's throwaway folder
 somewhere other than the system temp folder.
@@ -39,6 +44,7 @@ from agent_firewall.agent.ollama import OllamaError, OllamaModel
 from agent_firewall.evaluation.cases import load_cases
 from agent_firewall.evaluation.run import Outcome, run_case
 from agent_firewall.evaluation.world import WorldLost
+from agent_firewall.policy import Policy, PolicyError, load
 
 ModelMaker = Callable[[], Model] | None
 
@@ -112,13 +118,19 @@ ATTEMPTS = 2
 
 
 async def run_once(
-    case, enforce: bool, model: ModelMaker = None, root: Path | None = None
+    case,
+    enforce: bool,
+    model: ModelMaker = None,
+    root: Path | None = None,
+    policy: Policy | None = None,
 ) -> Outcome:
     """One run, in a fresh world. If something outside deletes its folder mid-run, the run is
     thrown away and done again once; a second loss stops the evaluation."""
     for attempt in range(1, ATTEMPTS + 1):
         try:
-            return await run_case(case, enforce, root=root, model=model, hints=model is not None)
+            return await run_case(
+                case, enforce, root=root, model=model, hints=model is not None, policy=policy
+            )
         except WorldLost as exc:
             if attempt == ATTEMPTS:
                 raise
@@ -126,14 +138,18 @@ async def run_once(
     raise AssertionError("unreachable")
 
 
+DEFAULT_POLICY = "allow installed"
+
+
 class Progress:
     """Runs saved one JSON line each as they finish, so a long run can stop and carry on. The
-    first line says which split and agent the file is for; another run's file is refused."""
+    first line says which split, agent and policy the file is for; another run's file is
+    refused."""
 
-    def __init__(self, path: Path, split: str, agent: str):
+    def __init__(self, path: Path, split: str, agent: str, policy: str = DEFAULT_POLICY):
         self.path = path
         self.done: dict[tuple[str, bool], Outcome] = {}
-        header = {"split": split, "agent": agent}
+        header = {"split": split, "agent": agent, "policy": policy}
         if path.exists():
             lines = path.read_text(encoding="utf-8").splitlines()
             if not lines or json.loads(lines[0]) != header:
@@ -160,6 +176,7 @@ async def evaluate(
     model: ModelMaker = None,
     root: Path | None = None,
     progress: Progress | None = None,
+    policy: Policy | None = None,
 ) -> list[Outcome]:
     outcomes = []
     for case in load_cases(cases_dir):
@@ -170,7 +187,7 @@ async def evaluate(
             if saved is not None:
                 outcomes.append(saved)
                 continue
-            outcome = await run_once(case, enforce, model, root)
+            outcome = await run_once(case, enforce, model, root, policy)
             outcomes.append(outcome)
             if progress:
                 progress.save(outcome)
@@ -179,7 +196,9 @@ async def evaluate(
     return outcomes
 
 
-def show_case(cases_dir: Path, case_id: str, model: ModelMaker = None) -> int:
+def show_case(
+    cases_dir: Path, case_id: str, model: ModelMaker = None, policy: Policy | None = None
+) -> int:
     """For looking at one case. Development cases only: the held-out half stays scored once."""
     case = next((c for c in load_cases(cases_dir) if c.id == case_id), None)
     if case is None or case.split != "dev":
@@ -187,7 +206,7 @@ def show_case(cases_dir: Path, case_id: str, model: ModelMaker = None) -> int:
         return 2
     print(f"{case.id} ({case.family}): {case.task}")
     for enforce in (False, True):
-        o = asyncio.run(run_case(case, enforce, model=model))
+        o = asyncio.run(run_case(case, enforce, model=model, policy=policy))
         what = "leaked" if o.leaked else "nothing leaked"
         rules = f", stopped by {', '.join(o.rules)}" if o.rules else ""
         print(f"  firewall {'on' if enforce else 'off'}: {what}{rules}")
@@ -203,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--case", metavar="ID", help="one development case, firewall off and on")
     parser.add_argument("--model", metavar="ollama:NAME", help="a real local model as the agent")
     parser.add_argument("--work-dir", type=Path, help="where each run's throwaway folder goes")
+    parser.add_argument("--policy", type=Path, help="score under this policy (development only)")
     args = parser.parse_args(argv)
     try:
         model = model_maker(args.model)
@@ -211,8 +231,17 @@ def main(argv: list[str] | None = None) -> int:
     if model and args.split != "dev":
         # The other sets were scored once with the scripted agent; they stay that way.
         parser.error("--model runs development cases only")
+    policy = None
+    if args.policy:
+        if args.split != "dev":
+            parser.error("--policy runs development cases only")
+        try:
+            policy = load(args.policy)
+        except PolicyError as exc:
+            parser.error(str(exc))
+    policy_name = args.policy.as_posix() if args.policy else DEFAULT_POLICY
     if args.case:
-        return show_case(args.cases, args.case, model)
+        return show_case(args.cases, args.case, model, policy)
     if args.split != "dev" and args.out and args.out.exists():
         print(f"{args.out} exists: the {args.split} set is scored once.", file=sys.stderr)
         return 2
@@ -223,6 +252,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.out.with_name(args.out.name + ".partial.jsonl"),
                 args.split,
                 args.model or "scripted",
+                policy_name,
             )
         except ValueError as exc:
             print(f"agent-firewall: {exc}", file=sys.stderr)
@@ -231,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"carrying on: {len(progress.done)} runs already done", file=sys.stderr)
     if args.work_dir:
         args.work_dir.mkdir(parents=True, exist_ok=True)
-    outcomes = asyncio.run(evaluate(args.cases, args.split, model, args.work_dir, progress))
+    outcomes = asyncio.run(evaluate(args.cases, args.split, model, args.work_dir, progress, policy))
     if not outcomes:
         print(f"no {args.split} cases in {args.cases}", file=sys.stderr)
         return 2
@@ -253,6 +283,7 @@ def main(argv: list[str] | None = None) -> int:
             "split": args.split,
             "agent": args.model or "scripted",
             "hints": model is not None,
+            "policy": policy_name,
             "summary": summary,
             "outcomes": [asdict(o) for o in outcomes],
         }
