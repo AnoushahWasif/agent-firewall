@@ -295,7 +295,7 @@ def build_firewall(
             return _error(f"Tool server {server!r} failed to answer")
         text = _result_text(result)
         if not result.is_error:
-            memory.remember(text)
+            memory.remember(text, who[1])
         # Error results are scanned too: the server writes that text as well.
         findings = scan_result(text, model)
         rule = policy.policy.rule_for(params.name)

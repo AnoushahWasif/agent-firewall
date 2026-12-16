@@ -318,3 +318,23 @@ async def test_a_call_waiting_for_a_person_names_its_client(shared, tmp_path):
             tg.start_soon(answer_when_asked)
             (result,) = await call_as(port, CLIENTS["cli"])
     assert seen[0].client == "cli" and not result.is_error
+
+
+async def test_what_a_client_reads_is_remembered_under_its_name(shared, monkeypatch):
+    from agent_firewall.checks.memory import OutputMemory
+    from agent_firewall.proxy import server
+
+    readers = []
+
+    class Recorded(OutputMemory):
+        def remember(self, text, client=None):
+            readers.append(client)
+            super().remember(text, client)
+
+    monkeypatch.setattr(server, "OutputMemory", Recorded)
+    with running(
+        build_firewall([Upstream("files", files.build_server(shared))]), token=CLIENTS
+    ) as port:
+        await call_as(port, CLIENTS["cli"])
+        await call_as(port, CLIENTS["ide"])
+    assert readers == ["cli", "ide"]
