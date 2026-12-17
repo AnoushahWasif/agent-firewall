@@ -131,9 +131,13 @@ class _Store:
 
     def _evict(self, newest: int) -> None:
         """`newest` is the result just added: of equal-sized results it's trimmed last."""
-        excess = len(self._where) - self._limit()
+        limit = self._limit()
+        excess = len(self._where) - limit
         if excess <= 0:
             return
+        # Trim a little under the cap: evening out looks at every result, and doing it once per
+        # call would make a flood of tiny results slow every call down.
+        excess += limit // 1000
         for client, n in _shares(self._held, excess).items():
             groups = self._groups[client]
             sizes = {gid: len(group) for gid, group in groups.items()}

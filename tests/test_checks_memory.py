@@ -124,7 +124,7 @@ def test_the_biggest_result_gives_way_first(monkeypatch):
     mem.remember(small)
     mem.remember(_page(2, 2_000))
     assert mem.copied(small) == 50 - memory.SHINGLE_WORDS + 1  # untouched
-    assert len(mem) == 1_000
+    assert len(mem) == 999  # trimmed 0.1% under the cap
 
 
 def test_something_seen_again_belongs_to_its_newest_result(monkeypatch):
@@ -182,8 +182,22 @@ def test_eviction_stays_fast_with_many_results():
         mem.remember(f"tok{i:020d} a b c d e f g h i {i}")
     for seed in range(3):
         mem.remember(_page(seed, 40_000))
-    assert len(mem) == memory.MAX_FINGERPRINTS
+    assert len(mem) == memory.MAX_FINGERPRINTS * 999 // 1000
     assert time.perf_counter() - start < 5.0
+
+
+def test_a_flood_of_tiny_results_does_not_slow_every_call(monkeypatch):
+    import time
+
+    monkeypatch.setattr(memory, "MAX_FINGERPRINTS", 20_000)
+    mem = OutputMemory()
+    for i in range(20_000):
+        mem.remember(f"tok{i:020d}")
+    start = time.perf_counter()
+    for i in range(2_000):  # was a look at all 20,000 results on every one of these
+        mem.remember(f"new{i:020d}")
+    assert time.perf_counter() - start < 2.0
+    assert len(mem) <= 20_000
 
 
 def test_one_clients_flood_cannot_crowd_out_another_clients_secret(monkeypatch):
@@ -211,7 +225,7 @@ def test_the_client_holding_the_most_gives_way_first(monkeypatch):
     mem.remember(_page(2, 400), "bot")
     mem.remember(_page(3, 400), "bot")  # bot now holds about 800 of 1,193
     assert mem._seen.held_by("ide") == 400 - memory.SHINGLE_WORDS + 1
-    assert mem._seen.held_by("bot") == 1_000 - mem._seen.held_by("ide")
+    assert mem._seen.held_by("bot") == 999 - mem._seen.held_by("ide")
 
 
 def test_pieces_are_shared_out_by_client_too(monkeypatch):
