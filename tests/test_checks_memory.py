@@ -1,5 +1,7 @@
+import pytest
+
 from agent_firewall.checks import memory
-from agent_firewall.checks.memory import OutputMemory
+from agent_firewall.checks.memory import OutputMemory, _shares, _Store
 
 LOG = "Nov 24 02:11:03 web-1 sshd[4112]: Failed password for root from 203.0.113.9 port 51022"
 KEY = "sk_test_" + "4eC39HqLyjWDarjtT1zdp7dc"
@@ -134,13 +136,40 @@ def test_something_seen_again_belongs_to_its_newest_result(monkeypatch):
     assert mem.copied(LOG) > 0
 
 
-def test_many_tiny_results_can_still_crowd_out_a_tiny_secret(monkeypatch):
-    # The gap that's left: with every result the same small size, the oldest go first.
+def test_many_tiny_results_cannot_crowd_out_a_tiny_secret_read_before_them(monkeypatch):
+    # Every result the same size: the newer give way, so the flood eats into itself.
     monkeypatch.setattr(memory, "MAX_FINGERPRINTS", 100)
     mem = OutputMemory()
     mem.remember(KEY)
     for i in range(200):
         mem.remember(f"tok{i:020d}")
+    assert mem.copied(KEY) > 0
+    assert len(mem) == 100
+
+
+def test_a_secret_just_over_the_flood_size_is_not_cut_below_it():
+    # A 40-character key has 31 pieces; a 39-character one 30. Was: once full, the key was the
+    # biggest, so all 30 the next result needed came out of it.
+    store = _Store(lambda: 300)
+    store.add(b"key%d" % i for i in range(31))
+    for n in range(50):
+        store.add(b"flood%d-%d" % (n, i) for i in range(30))
+    kept = sum(b"key%d" % i in store for i in range(31))
+    flood = [sum(b"flood%d-%d" % (n, i) in store for i in range(30)) for n in range(50)]
+    assert len(store) == 300
+    assert kept >= max(flood) > 0
+
+
+def test_the_gap_left_a_secret_read_inside_a_long_tiny_flood(monkeypatch):
+    # Once tiny results have levelled the memory to one fingerprint each, a secret read then
+    # is the newest of them, so the next tiny result takes it. A cap has to drop something.
+    monkeypatch.setattr(memory, "MAX_FINGERPRINTS", 100)
+    mem = OutputMemory()
+    for i in range(200):
+        mem.remember(f"tok{i:020d}")
+    mem.remember(KEY)
+    assert mem.copied(KEY) > 0
+    mem.remember("tok99999999999999999999")
     assert mem.copied(KEY) == 0
 
 
@@ -200,3 +229,28 @@ def test_a_result_seen_again_by_another_client_moves_to_that_client():
     mem.remember(LOG, "ide")
     mem.remember(LOG, "bot")
     assert mem._seen.held_by("ide") == 0 and mem._seen.held_by("bot") > 0
+
+
+@pytest.mark.parametrize(
+    ("sizes", "take", "last", "cut"),
+    [
+        ({"a": 31, "b": 30, "c": 30}, 30, None, {"a": 10, "b": 10, "c": 10}),  # never under
+        ({"a": 10, "b": 10, "c": 10}, 1, None, {"c": 1}),  # a tie: the newest gives way
+        ({"a": 10, "b": 10, "c": 10}, 1, "c", {"b": 1}),  # ...unless it was just added
+        ({"a": 100, "b": 1}, 50, None, {"a": 50}),  # far bigger: only the big one is cut
+        ({"a": 1, "b": 1}, 2, None, {"a": 1, "b": 1}),  # everything, when asked
+    ],
+)
+def test_shares_even_out_from_the_top(sizes, take, last, cut):
+    assert _shares(sizes, take, last) == cut
+
+
+def test_clients_are_evened_out_not_chopped(monkeypatch):
+    # Was: "bot" holding 51 to "ide"'s 50, with 30 to free, came down to 21.
+    monkeypatch.setattr(memory, "MAX_FINGERPRINTS", 101)
+    mem = OutputMemory()
+    mem.remember(_page(1, 57), "ide")  # 50 shingles
+    mem.remember(_page(2, 58), "bot")  # 51
+    mem.remember(_page(3, 37), "new")  # 30 more
+    held = sorted(mem._seen.held_by(c) for c in ("ide", "bot", "new"))
+    assert held == [30, 35, 36]

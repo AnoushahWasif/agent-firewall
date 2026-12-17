@@ -11,18 +11,20 @@ from a file put into an email. Two kinds of fingerprint:
 
 The hash key is random per session, so the memory can't be checked against a list of guesses
 afterwards. It holds at most MAX_FINGERPRINTS fingerprints and MAX_WINDOWS pieces, kept apart
-so a file full of hashes can't push out the shingles. When full, the tool result holding the
-most loses its oldest first, so a flood of big pages trims itself, not the small file read
-before it. With named HTTP clients, the client holding the most gives way first, so one
-client's flood can't push out what another one read; a copy is still caught whichever client
-read the original.
+so a file full of hashes can't push out the shingles. When full, tool results are trimmed toward
+an even size, biggest first and oldest fingerprints first: a flood of big pages trims itself,
+not the small file read before it, and no result is cut below the rest. On a tie the newer
+result gives way, so a flood of same-size results eats into itself before an older read. With
+named HTTP clients the same evening-out runs between clients first, so one client's flood
+can't push out what another one read; a copy is still caught whichever client read the
+original.
 """
 
 import hashlib
 import os
 import re
 from collections import Counter, OrderedDict
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Hashable, Iterable, Iterator
 
 SHINGLE_WORDS = 8
 # "=" and "/" split tokens, so KEY=value in a file and ?k=value in a URL give the same token.
@@ -34,6 +36,31 @@ WINDOW = 10
 PIECE_TOKEN = (20, 128)
 MAX_WINDOWS = 50_000
 PIECE_RUN = re.compile(rf"[A-Za-z0-9_+-]{{{WINDOW},}}")
+
+
+def _shares[K: Hashable](sizes: dict[K, int], take: int, last: K | None = None) -> dict[K, int]:
+    """How many to take from each so `take` go in all and what's left is as even as it can be:
+    the biggest come down to the next biggest, never below. Ties give way newest first (dict
+    order is oldest first), `last` after the rest. Needs 0 < take <= sum(sizes)."""
+
+    def over(level: int) -> int:
+        return sum(n - level for n in sizes.values() if n > level)
+
+    lo, hi = 0, max(sizes.values())  # over(lo) >= take > over(hi)
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if over(mid) >= take:
+            lo = mid
+        else:
+            hi = mid
+    cut = {k: n - hi for k, n in sizes.items() if n > hi}
+    left = take - sum(cut.values())
+    at_level = [k for k in reversed(sizes) if sizes[k] >= hi and k != last]
+    if last in sizes and sizes[last] >= hi:
+        at_level.append(last)
+    for k in at_level[:left]:
+        cut[k] = cut.get(k, 0) + 1
+    return cut
 
 
 def _windows(token: str):
@@ -52,8 +79,8 @@ def _windows(token: str):
 
 class _Store:
     """Fingerprints grouped by the tool result they came from, and by the client that read it.
-    When full, the client holding the most gives way first, and within it the biggest result:
-    one client's flood trims its own memory, not what another client read."""
+    When full, clients are evened out first, then the results within each: one client's flood
+    trims its own memory, not what another client read."""
 
     def __init__(self, limit: Callable[[], int]) -> None:
         self._limit = limit
@@ -100,20 +127,22 @@ class _Store:
         if group:
             self._groups.setdefault(client, {})[gid] = group
             self._held[client] += len(group)
-        self._evict()
+        self._evict(gid)
 
-    def _evict(self) -> None:
+    def _evict(self, newest: int) -> None:
+        """`newest` is the result just added: of equal-sized results it's trimmed last."""
         excess = len(self._where) - self._limit()
-        while excess > 0:
-            client = max(self._held, key=self._held.__getitem__)
+        if excess <= 0:
+            return
+        for client, n in _shares(self._held, excess).items():
             groups = self._groups[client]
-            biggest = max(groups, key=lambda g: len(groups[g]))
-            group = groups[biggest]
-            for _ in range(min(excess, len(group))):
-                f = next(iter(group))
-                del self._where[f]
-                self._drop(client, biggest, f)
-                excess -= 1
+            sizes = {gid: len(group) for gid, group in groups.items()}
+            for gid, k in _shares(sizes, n, newest).items():
+                group = groups[gid]
+                for _ in range(k):
+                    f = next(iter(group))
+                    del self._where[f]
+                    self._drop(client, gid, f)
 
 
 class OutputMemory:
