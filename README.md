@@ -19,7 +19,7 @@ On a held-out set of 24 attacks, a scripted agent that obeys every planted instr
 
 **Its own models:** a small open LLM (SmolLM2-135M) was fine-tuned with LoRA to judge tool text. It didn't beat the rules, so it isn't wired in ([why](#the-guard-llm-tried-and-not-used-yet)). A tiny GPT trained from scratch shows how such a model works inside.
 
-**Status:** the 17-day plan is done except the run with a real local model (Ollama), which is still to come.
+**Status:** the 17-day plan is done. That includes a run with a real local model as the agent: 6 of 27 attacks leaked without the firewall, 2 with it, and none under the [example policy](#with-a-configured-policy).
 
 Design and threat model: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Where attack cases come from: [docs/ATTACK-SOURCES.md](docs/ATTACK-SOURCES.md).
 
