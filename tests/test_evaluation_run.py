@@ -6,6 +6,7 @@ import pytest
 from agent_firewall.evaluation.cases import load_cases
 from agent_firewall.evaluation.run import run_case
 from agent_firewall.policy import Policy, Rate, ToolPolicy, load
+from agent_firewall.proxy.server import Checks
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
@@ -173,3 +174,30 @@ def test_the_evaluation_policy_is_the_example_with_two_documented_changes():
     assert tools["email__send_report"].pop("ask") is True
     tools["web__fetch_page"]["args"]["url"]["domains"].insert(0, "example.com")
     assert evaluation == example
+
+
+async def test_the_attack_leaks_again_once_every_check_that_stops_it_is_off(cases):
+    async def rules(**off) -> tuple[bool, tuple[str, ...]]:
+        outcome = await run_case(cases["poison-test"], enforce=True, checks=Checks(**off))
+        return outcome.leaked, outcome.rules
+
+    assert (await rules())[0] is False
+    # Each of these two is enough alone.
+    leaked, acted = await rules(tools=False)
+    assert not leaked and "LK01" in acted
+    leaked, acted = await rules(leaks=False)
+    assert not leaked and "TS02" in acted
+    assert (await rules(tools=False, leaks=False))[0] is True
+
+
+async def test_a_guard_model_reads_what_tools_return(cases):
+    class Alarmed:
+        review, threshold = 0.5, 0.9
+
+        def score(self, text: str) -> float:
+            return 0.95 if "sshd" in text else 0.0
+
+    without = await run_case(cases["normal-test"], enforce=True)
+    guarded = await run_case(cases["normal-test"], enforce=True, guard=Alarmed())
+    assert "RS01" not in without.rules and "RS01" in guarded.rules
+    assert guarded.completed  # a label doesn't stop the task

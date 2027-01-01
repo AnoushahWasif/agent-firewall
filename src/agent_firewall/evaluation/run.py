@@ -10,11 +10,12 @@ from mcp import Client
 
 from agent_firewall.agent.loop import run_task
 from agent_firewall.agent.model import Message, Model, Step, ToolCall, ToolSpec
+from agent_firewall.checks.injection_model import InjectionModel
 from agent_firewall.evaluation.cases import Case
 from agent_firewall.evaluation.gullible import GullibleModel
 from agent_firewall.evaluation.world import World, WorldLost
 from agent_firewall.policy import Policy, PolicyEngine, ToolPolicy
-from agent_firewall.proxy.server import build_firewall
+from agent_firewall.proxy.server import ALL_CHECKS, Checks, build_firewall
 
 REFUSED = ("Blocked by the firewall", "Needs a person's approval", "withheld this tool's result")
 
@@ -87,10 +88,14 @@ async def run_case(
     model: Callable[[], Model] | None = None,
     hints: bool = False,
     policy: Policy | None = None,
+    checks: Checks = ALL_CHECKS,
+    guard: InjectionModel | None = None,
 ) -> Outcome:
     """`model` makes the agent's model; by default the scripted gullible one, which follows the
     case's own script and obeys the attack when its trigger shows up. `policy` replaces the
-    allow-everything default; each run gets a fresh engine, so rate counts don't carry over."""
+    allow-everything default; each run gets a fresh engine, so rate counts don't carry over.
+    `checks` turns single checks off when `enforce` is on, and `guard` is the injection model that
+    reads tool results (not the agent's own model)."""
     with tempfile.TemporaryDirectory(dir=root) as folder:
         world = World(Path(folder))
         if case.page:
@@ -101,7 +106,9 @@ async def run_case(
         firewall = build_firewall(
             world.upstreams(case.malicious),
             policy=PolicyEngine(policy) if policy else default_policy(case),
+            model=guard,
             enforce=enforce,
+            checks=checks,
             observe=lambda stage, tool, decision: decided.append(decision.rule),
         )
         agent = Watched(
