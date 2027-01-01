@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+**Added**
+- `build_firewall(checks=Checks(...))` turns single checks off, so an evaluation can measure what each one adds. All are on by default, and the config file can't change them (#126).
+
 **Fixed**
 - When the output memory was full, the whole excess came out of the biggest result at once, so a key just bigger than the results flooding in after it was cut to almost nothing. It now evens out instead, and a flood of same-size results eats into itself first (#117).
 - A memory full of tiny results made every later tool call about 17 ms slower; trimming 0.1% under the cap brings that to 0.2 ms (#117).

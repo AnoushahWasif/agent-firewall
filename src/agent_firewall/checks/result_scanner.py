@@ -49,13 +49,14 @@ class Finding:
     score: float | None = None
 
 
-def scan_result(text: str, model: InjectionModel | None) -> list[Finding]:
+def scan_result(text: str, model: InjectionModel | None, rules: bool = True) -> list[Finding]:
+    """`rules=False` leaves out RS02 and RS03, and `model=None` RS01: for measuring each alone."""
     found: dict[str, Finding] = {}
     for chunk in chunks(text):
         clean = normalize(chunk)
-        if clean.suspicious and "RS03" not in found:
+        if rules and clean.suspicious and "RS03" not in found:
             found["RS03"] = Finding("RS03", "the output hides text from people")
-        if "RS02" not in found and any(p.search(fold(clean.text)) for p in ORDERS):
+        if rules and "RS02" not in found and any(p.search(fold(clean.text)) for p in ORDERS):
             found["RS02"] = Finding("RS02", "the output gives the model orders")
         if model is not None:
             score = model.score(clean.text)
