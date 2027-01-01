@@ -152,6 +152,21 @@ def allow_every_server(upstreams: Sequence[Upstream]) -> PolicyEngine:
     return PolicyEngine(Policy(tools={f"{u.name}{SEP}*": ToolPolicy() for u in upstreams}))
 
 
+@dataclass(frozen=True)
+class Checks:
+    """Which checks run, so an evaluation can measure what each one adds. For library use: the
+    config file has no setting for it, so a real install always runs them all.
+
+    The injection model (RS01) has its own switch: no model."""
+
+    tools: bool = True  # scan and pin what servers list (TS*, PIN*)
+    policy: bool = True  # allowed tools, argument rules, rate limits, approvals (POL*)
+    leaks: bool = True  # secrets, personal data and copied text in arguments (LK*)
+    result_rules: bool = True  # orders and hidden text in results, by rule (RS02, RS03)
+
+
+ALL_CHECKS = Checks()
+
 APPROVAL_OUTCOMES = {
     "approve": Decision(Verdict.ALLOW, "APPROVED", "a person approved this call"),
     "deny": Decision(Verdict.BLOCK, "DENIED", "a person said no"),
@@ -168,9 +183,14 @@ def build_firewall(
     observe: Callable[[str, str, Decision], None] | None = None,
     audit: AuditLog | None = None,
     approvals: Approvals | None = None,
+    checks: Checks = ALL_CHECKS,
 ) -> Server[dict[str, Any]]:
     """`enforce=False` lists and routes everything with no checks at all: the same plumbing as
     the real firewall, used by the evaluation to measure what gets through without it.
+
+    `checks` turns single checks off, for the same purpose. With `policy` off, the policy's
+    settings for other checks (what counts as sending data out, what to do with an injection)
+    still apply.
 
     `observe(stage, tool, decision)` hears every decision that isn't a plain allow, at
     "list", "call" or "result": the hook the evaluation builds on. `audit` gets the same,
@@ -226,14 +246,16 @@ def build_firewall(
             return types.ListToolsResult(
                 tools=[t.model_copy(update={"name": public_name(s, t.name)}) for s, t in listing]
             )
-        decisions = gate.review(listing)
+        decisions = gate.review(listing) if checks.tools else {}
         who = caller(ctx)
         shown_tools = []
         for server, tool in listing:
             name = public_name(server, tool.name)
-            hidden = (
-                decisions[name] if not shown(decisions[name]) else not_allowed(policy.policy, name)
-            )
+            hidden = None
+            if checks.tools and not shown(decisions[name]):
+                hidden = decisions[name]
+            elif checks.policy:
+                hidden = not_allowed(policy.policy, name)
             seen("list", name, hidden, who)
             if hidden is None:
                 shown_tools.append(tool.model_copy(update={"name": name}))
@@ -257,23 +279,24 @@ def build_firewall(
             listing = await live_listing(clients)
         except Exception:
             return _error(f"Tool server {server!r} failed to answer")
-        decision = gate.review(listing).get(params.name)
-        if decision is None:
+        decision = gate.review(listing).get(params.name) if checks.tools else ALLOWED
+        live = next((t for srv, t in listing if srv == server and t.name == tool), None)
+        if decision is None or live is None:
             return _error(f"Unknown tool {params.name!r}")
         if not shown(decision):
             seen("call", params.name, decision, who)
             return _error(f"Blocked by the firewall ({decision.rule}): {decision.reason}")
-        live = next(t for srv, t in listing if srv == server and t.name == tool)
         arguments = params.arguments or {}
         memory: OutputMemory = ctx.lifespan_context["memory"]
-        verdict = combine(
-            d
-            for d in (
-                policy.review_call(params.name, arguments, live.input_schema, who[1]),
-                *leak_checks(policy.policy.rule_for(params.name), arguments, memory),
-            )
-            if d is not None
-        )
+        rule = policy.policy.rule_for(params.name)
+        if rule is None and not checks.policy:
+            rule = ToolPolicy()  # the strict defaults, for a tool only the policy would refuse
+        found: list[Decision | None] = []
+        if checks.policy:
+            found.append(policy.review_call(params.name, arguments, live.input_schema, who[1]))
+        if checks.leaks:
+            found += leak_checks(rule, arguments, memory)
+        verdict = combine(d for d in found if d is not None)
         seen("call", params.name, verdict, who)
         if verdict.verdict is Verdict.ASK:
             if approvals is None:
@@ -297,8 +320,7 @@ def build_firewall(
         if not result.is_error:
             memory.remember(text, who[1])
         # Error results are scanned too: the server writes that text as well.
-        findings = scan_result(text, model)
-        rule = policy.policy.rule_for(params.name)
+        findings = scan_result(text, model, rules=checks.result_rules)
         outcome = decide(findings, rule.result_injection if rule else "label")
         seen("result", params.name, outcome, who)
         if outcome is None:
